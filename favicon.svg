@@ -1,0 +1,14 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="64" height="64" rx="14" fill="#f4ecd7"/>
+  <g transform="rotate(-5 32 32)">
+    <rect x="8" y="17" width="48" height="30" rx="5" fill="#e8a33c" transform="translate(2.5 2.5)"/>
+    <rect x="8" y="17" width="48" height="30" rx="5" fill="#f3e9d1" stroke="#1b150f" stroke-width="2.8"/>
+    <path d="M39 17 H51 A5 5 0 0 1 56 22 V42 A5 5 0 0 1 51 47 H39 Z" fill="#c74a32" stroke="#1b150f" stroke-width="2.8"/>
+    <line x1="39" y1="21" x2="39" y2="43" stroke="#1b150f" stroke-width="2" stroke-dasharray="1 4" stroke-linecap="round"/>
+    <rect x="12" y="21" width="4.5" height="4" rx="1" fill="#1b150f"/>
+    <rect x="12" y="30" width="4.5" height="4" rx="1" fill="#1b150f"/>
+    <rect x="12" y="39" width="4.5" height="4" rx="1" fill="#1b150f"/>
+    <text x="28" y="38" text-anchor="middle" font-family="Arial Narrow, sans-serif" font-weight="900" font-size="16" fill="#1b150f">P</text>
+    <text x="47.5" y="38" text-anchor="middle" font-family="Arial Narrow, sans-serif" font-weight="900" font-size="16" fill="#f3e9d1">L</text>
+  </g>
+</svg>
