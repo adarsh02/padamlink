@@ -8,7 +8,7 @@ import {
   loadGraph, posterUrl, backdropUrl, personPhotoUrl, getTodayDateStr, formatShortDate,
   getDailyPuzzle, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
-  getDistanceToTarget, distanceToHeat
+  getDistanceToTarget, distanceToHeat, generateSprintDeck
 } from "./graph.js";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
@@ -17,6 +17,10 @@ import {
 import {
   MultiplayerClient, getSavedPlayerName, setSavedPlayerName
 } from "./multiplayer.js";
+import {
+  isSoundMuted, toggleSoundMute, playCountdownTick, playGoChime,
+  playLinkClick, playPuzzleSolved, playSprintVictory, playFriendScored, playErrorBuzz
+} from "./sound.js";
 
 // ============================================================================
 // App State
@@ -41,7 +45,8 @@ const state = {
   mp: null,
   mpRoom: null,
   mpSelectedResultId: null,
-  prefillLobbyCode: ""
+  prefillLobbyCode: "",
+  sprint: null // { goal, deck, puzzleIndex, solvedCount, totalLinks, startedAt, solvedLog }
 };
 
 // ============================================================================
@@ -153,6 +158,13 @@ function renderHeader() {
           <button type="button" class="lang-pill-btn ${lang === "te" ? "active" : ""}" data-switch-lang="te">Telugu</button>
         </div>` : ""}
 
+        <button type="button" class="icon-btn" id="sound-toggle-btn" title="${isSoundMuted() ? "Unmute sound effects" : "Mute sound effects"}" aria-label="Toggle sound effects">
+          ${isSoundMuted()
+            ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
+            : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`
+          }
+        </button>
+
         <button type="button" class="icon-btn" id="theme-toggle-btn" title="${theme === "dark" ? "Matinee (light)" : "Evening show (dark)"}" aria-label="Toggle color theme">
           ${theme === "dark" ? SVG_MOON : SVG_SUN}
         </button>
@@ -168,6 +180,12 @@ function renderHeader() {
   document.getElementById("nav-home")?.addEventListener("click", e => {
     e.preventDefault();
     if (state.lang) goHome();
+  });
+
+  document.getElementById("sound-toggle-btn")?.addEventListener("click", () => {
+    const muted = toggleSoundMute();
+    renderHeader();
+    showToast(muted ? "Sound effects muted" : "Sound effects on 🔊");
   });
 
   document.getElementById("theme-toggle-btn")?.addEventListener("click", () => {
@@ -794,7 +812,7 @@ function openDailyEntry(dateStr, isHard = false) {
   openPuzzleEntry(puzzle, false);
 }
 
-function openPuzzleEntry(puzzle, autoStartCountdown = false) {
+function openPuzzleEntry(puzzle, autoStartCountdown = false, countdownSeconds = 5) {
   cancelCountdown();
   stopTimer();
   state.session = null;
@@ -809,20 +827,23 @@ function openPuzzleEntry(puzzle, autoStartCountdown = false) {
   const rec = getPuzzleRecord(g.lang, puzzle.key);
   const isToday = puzzle.date === getTodayDateStr();
   const isMp = !!puzzle.isMultiplayer;
+  const isSprint = !!puzzle.isSprint;
 
   const app = document.getElementById("app");
   app.innerHTML = `
     <div class="entry-page">
       <div style="margin-bottom:10px;">
-        ${isMp
-          ? `<span class="sticker">Live Lobby · Round ${state.mpRoom?.roundNum || 1}</span>`
-          : puzzle.isHard
-            ? `<span class="sticker sticker-red">Hard Mode · Beta</span>`
-            : puzzle.isChallenge
-              ? `<span class="sticker sticker-teal">Friend Challenge</span>`
-              : puzzle.isFree
-                ? `<span class="sticker">Free Play</span>`
-                : `<span class="slug">${isToday ? "Today's Puzzle" : `From the Back Catalogue · ${formatShortDate(puzzle.date)}`}</span>`
+        ${isSprint
+          ? `<span class="sticker">⚡ Sprint Race · Puzzle ${(state.sprint?.solvedCount || 0) + 1} of ${state.sprint?.goal || 5}</span>`
+          : isMp
+            ? `<span class="sticker">Live Lobby · Round ${state.mpRoom?.roundNum || 1}</span>`
+            : puzzle.isHard
+              ? `<span class="sticker sticker-red">Hard Mode · Beta</span>`
+              : puzzle.isChallenge
+                ? `<span class="sticker sticker-teal">Friend Challenge</span>`
+                : puzzle.isFree
+                  ? `<span class="sticker">Free Play</span>`
+                  : `<span class="slug">${isToday ? "Today's Puzzle" : `From the Back Catalogue · ${formatShortDate(puzzle.date)}`}</span>`
         }
       </div>
 
@@ -904,18 +925,17 @@ function openPuzzleEntry(puzzle, autoStartCountdown = false) {
   window.scrollTo({ top: 0, behavior: "instant" });
 
   if (autoStartCountdown) {
-    triggerFiveSecondReveal(puzzle);
+    triggerFiveSecondReveal(puzzle, countdownSeconds);
   }
 }
 
-function triggerFiveSecondReveal(puzzle) {
+function triggerFiveSecondReveal(puzzle, seconds = 5) {
   if (state.isCountingDown) return;
   state.isCountingDown = true;
 
   const g = state.graph;
   const tm = g.movies[puzzle.targetId];
 
-  // 1. Flip-reveal the Target Movie poster, title, year, and rating!
   const frame = document.getElementById("entry-target-frame");
   const box = document.getElementById("entry-target-box");
   const titleEl = document.getElementById("entry-target-title");
@@ -933,18 +953,18 @@ function triggerFiveSecondReveal(puzzle) {
     metaEl.classList.add("reveal-caption-in");
   }
 
-  // 2. Render 5-second vintage film-leader animated countdown!
-  const totalMs = 5000;
+  const totalMs = seconds * 1000;
   const startedAt = Date.now();
-  let lastShown = 5;
+  let lastShown = seconds;
+  playCountdownTick(seconds);
 
   if (controlsArea) {
     controlsArea.innerHTML = `
       <div class="countdown-stage">
-        <div class="slug-ink">Target Revealed · Camera Rolling</div>
+        <div class="slug-ink">${puzzle.isSprint ? `Sprint Puzzle ${(state.sprint?.solvedCount || 0) + 1}/${state.sprint?.goal || 5} · Get Ready` : "Target Revealed · Camera Rolling"}</div>
         <div class="countdown-leader-ring">
           <div class="countdown-leader-sweep"></div>
-          <div class="countdown-num" id="cd-digit">5</div>
+          <div class="countdown-num" id="cd-digit">${seconds}</div>
         </div>
         <div style="font-size:13px;font-weight:600;color:var(--ticket-muted);" id="cd-caption">
           Plan your route to <strong>${esc(tm.t)}</strong>…
@@ -967,10 +987,11 @@ function triggerFiveSecondReveal(puzzle) {
 
     if (sec !== lastShown && sec >= 1) {
       lastShown = sec;
+      playCountdownTick(sec);
       const digit = document.getElementById("cd-digit");
       if (digit) {
         digit.classList.remove("countdown-num");
-        void digit.offsetWidth; // trigger pop animation on each tick!
+        void digit.offsetWidth;
         digit.textContent = String(sec);
         digit.classList.add("countdown-num");
       }
@@ -978,6 +999,7 @@ function triggerFiveSecondReveal(puzzle) {
 
     if (remaining <= 0) {
       cancelCountdown();
+      playGoChime();
       const digit = document.getElementById("cd-digit");
       if (digit) {
         digit.classList.remove("countdown-num");
@@ -989,7 +1011,7 @@ function triggerFiveSecondReveal(puzzle) {
         if (state.view === "entry" && state.activePuzzle === puzzle) {
           startGameplay(puzzle);
         }
-      }, 360);
+      }, 340);
     }
   }, 50);
 }
@@ -1015,39 +1037,74 @@ function ensureMpClient() {
     },
     async onPhaseChange(room) {
       state.mpRoom = room;
-      if (room.phase === "countdown" && room.puzzle) {
-        // Ensure guest has the exact language graph loaded!
+      if (room.phase === "countdown" && (room.puzzle || room.sprintDeck?.length)) {
         if (state.lang !== room.lang || !state.graph || state.graph.lang !== room.lang) {
           setSavedLang(room.lang);
           state.lang = room.lang;
           state.graph = await loadGraph(room.lang);
         }
-        const p = {
-          key: `mp:${room.code}:r${room.roundNum}`,
-          isMultiplayer: true,
-          isFree: true,
-          isHard: false,
-          rule: null,
-          title: room.puzzle.title,
-          startId: room.puzzle.startId,
-          targetId: room.puzzle.targetId,
-          optimalLinks: room.puzzle.optimalLinks,
-          optimalPath: room.puzzle.optimalPath
-        };
         closeModal();
-        openPuzzleEntry(p, true);
+
+        if (room.mode === "sprint" && room.sprintDeck?.length) {
+          state.sprint = {
+            goal: room.sprintGoal || 5,
+            deck: room.sprintDeck,
+            puzzleIndex: 0,
+            solvedCount: 0,
+            totalLinks: 0,
+            startedAt: Date.now() + 5200,
+            solvedLog: []
+          };
+          const first = room.sprintDeck[0];
+          openPuzzleEntry({
+            key: `mp-sprint:${room.code}:r${room.roundNum}:0`,
+            isMultiplayer: true,
+            isSprint: true,
+            isFree: true,
+            isHard: false,
+            rule: null,
+            title: first.title,
+            startId: first.startId,
+            targetId: first.targetId,
+            optimalLinks: first.optimalLinks,
+            optimalPath: first.optimalPath
+          }, true, 5);
+        } else {
+          state.sprint = null;
+          openPuzzleEntry({
+            key: `mp:${room.code}:r${room.roundNum}`,
+            isMultiplayer: true,
+            isSprint: false,
+            isFree: true,
+            isHard: false,
+            rule: null,
+            title: room.puzzle.title,
+            startId: room.puzzle.startId,
+            targetId: room.puzzle.targetId,
+            optimalLinks: room.puzzle.optimalLinks,
+            optimalPath: room.puzzle.optimalPath
+          }, true, 5);
+        }
       } else if (room.phase === "round-over") {
+        cancelCountdown();
         stopTimer();
         if (state.session && !state.session.ended) {
           state.session.ended = true;
           state.session.elapsedMs = Date.now() - state.session.startedAt;
         }
+        playSprintVictory();
         updateGameBanner();
-        openMpRoundResultsModal();
+        if (room.mode === "sprint") openSprintResultsModal();
+        else openMpRoundResultsModal();
       } else if (room.phase === "waiting" && state.view !== "lobby") {
+        state.sprint = null;
         closeModal();
         openLobbyView();
       }
+    },
+    onFriendScored(name, count, goal) {
+      playFriendScored();
+      showToast(`🔥 ${name} solved ${count}/${goal}!`);
     },
     onToast(msg) {
       showToast(msg);
@@ -1238,35 +1295,68 @@ function renderLobbyScreen() {
         <hr class="perf" />
 
         ${isHost ? `
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:18px;">
-            <div>
-              <label class="slug-ink" style="display:block;margin-bottom:6px;" for="lobby-mode-sel">Puzzle Variety</label>
-              <select id="lobby-mode-sel" class="sort-select w-full">
-                <option value="mixed" ${room.settings.puzzleMode === "mixed" ? "selected" : ""}>Mixed (Curated + Random)</option>
-                <option value="tricky" ${room.settings.puzzleMode === "tricky" ? "selected" : ""}>Strict 3-Hop (6 Links)</option>
-                <option value="wildcard" ${room.settings.puzzleMode === "wildcard" ? "selected" : ""}>Pure Wildcard (Anything Goes)</option>
-                <option value="daily" ${room.settings.puzzleMode === "daily" ? "selected" : ""}>Today's Daily Puzzle</option>
-              </select>
-            </div>
-            <div>
-              <label class="slug-ink" style="display:block;margin-bottom:6px;" for="lobby-close-sel">Timer After 1st Finisher</label>
-              <select id="lobby-close-sel" class="sort-select w-full">
-                <option value="45" ${room.settings.closingSec === 45 ? "selected" : ""}>45 seconds</option>
-                <option value="60" ${room.settings.closingSec === 60 ? "selected" : ""}>60 seconds</option>
-                <option value="0" ${room.settings.closingSec === 0 ? "selected" : ""}>No rush (wait for everyone)</option>
-              </select>
-            </div>
+          <span class="slug-ink" style="display:block;margin-bottom:8px;">Choose Match Format</span>
+          <div class="format-choice-grid">
+            <button type="button" class="format-choice-btn ${room.settings.gameFormat !== "sprint" ? "active" : ""}" data-fmt="classic">
+              <strong>Classic Round</strong>
+              <span>1 shared puzzle · Fewest links + speed points</span>
+            </button>
+            <button type="button" class="format-choice-btn ${room.settings.gameFormat === "sprint" ? "active" : ""}" data-fmt="sprint">
+              <strong>⚡ Sprint Race</strong>
+              <span>First to finish 3, 5, or 10 back-to-back puzzles wins!</span>
+            </button>
           </div>
 
-          <button type="button" class="btn-marquee w-full" style="padding:14px;font-size:24px;" id="btn-host-start-round">
-            Start Round ${room.roundNum + 1} (${room.players.length} ${room.players.length === 1 ? "Player" : "Players"})
-          </button>
-          <p class="text-center" style="font-size:12px;color:var(--ticket-muted);margin:8px 0 0;">
-            Everyone sees the 5-second poster reveal countdown together, then races live!
-          </p>
+          ${room.settings.gameFormat === "sprint" ? `
+            <span class="slug-ink" style="display:block;">Race Target (Mainstream Hits · Breezy 1–2 Hops)</span>
+            <div class="sprint-goal-pills">
+              ${[3, 5, 10].map(n => `
+                <button type="button" class="sprint-goal-btn ${(room.settings.sprintGoal || 5) === n ? "active" : ""}" data-sgoal="${n}">
+                  First to ${n}
+                </button>
+              `).join("")}
+            </div>
+            <button type="button" class="btn-marquee w-full" style="padding:14px;font-size:24px;" id="btn-host-start-round">
+              ⚡ Start Sprint · First to ${room.settings.sprintGoal || 5} (${room.players.length} ${room.players.length === 1 ? "Player" : "Players"})
+            </button>
+            <p class="text-center" style="font-size:12px;color:var(--ticket-muted);margin:8px 0 0;">
+              Everyone gets the exact same ordered deck of mainstream hits — no ultra-niche movies!
+            </p>
+          ` : `
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:18px;">
+              <div>
+                <label class="slug-ink" style="display:block;margin-bottom:6px;" for="lobby-mode-sel">Puzzle Variety</label>
+                <select id="lobby-mode-sel" class="sort-select w-full">
+                  <option value="mixed" ${room.settings.puzzleMode === "mixed" ? "selected" : ""}>Mixed (Curated + Random)</option>
+                  <option value="tricky" ${room.settings.puzzleMode === "tricky" ? "selected" : ""}>Strict 3-Hop (6 Links)</option>
+                  <option value="wildcard" ${room.settings.puzzleMode === "wildcard" ? "selected" : ""}>Pure Wildcard (Anything Goes)</option>
+                  <option value="daily" ${room.settings.puzzleMode === "daily" ? "selected" : ""}>Today's Daily Puzzle</option>
+                </select>
+              </div>
+              <div>
+                <label class="slug-ink" style="display:block;margin-bottom:6px;" for="lobby-close-sel">Timer After 1st Finisher</label>
+                <select id="lobby-close-sel" class="sort-select w-full">
+                  <option value="45" ${room.settings.closingSec === 45 ? "selected" : ""}>45 seconds</option>
+                  <option value="60" ${room.settings.closingSec === 60 ? "selected" : ""}>60 seconds</option>
+                  <option value="0" ${room.settings.closingSec === 0 ? "selected" : ""}>No rush (wait for everyone)</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="button" class="btn-marquee w-full" style="padding:14px;font-size:24px;" id="btn-host-start-round">
+              Start Round ${room.roundNum + 1} (${room.players.length} ${room.players.length === 1 ? "Player" : "Players"})
+            </button>
+            <p class="text-center" style="font-size:12px;color:var(--ticket-muted);margin:8px 0 0;">
+              Everyone sees the 5-second poster reveal countdown together, then races live!
+            </p>
+          `}
         ` : `
           <div class="text-center" style="padding:10px 0;">
-            <div class="marquee-text" style="font-size:26px;color:var(--ticket-accent);">Waiting for host to start Round ${room.roundNum + 1}…</div>
+            <div class="marquee-text" style="font-size:26px;color:var(--ticket-accent);">
+              ${room.settings.gameFormat === "sprint"
+                ? `Waiting for host to start ⚡ Sprint Race (First to ${room.settings.sprintGoal || 5})…`
+                : `Waiting for host to start Round ${room.roundNum + 1}…`}
+            </div>
             <p style="font-size:13px;color:var(--ticket-muted);margin:6px 0 0;">
               Share the code <strong>${esc(room.code)}</strong> if more friends want to hop in!
             </p>
@@ -1286,6 +1376,12 @@ function renderLobbyScreen() {
   });
 
   if (isHost) {
+    app.querySelectorAll("[data-fmt]").forEach(b => {
+      b.addEventListener("click", () => state.mp.updateSettings({ gameFormat: b.dataset.fmt }));
+    });
+    app.querySelectorAll("[data-sgoal]").forEach(b => {
+      b.addEventListener("click", () => state.mp.updateSettings({ sprintGoal: Number(b.dataset.sgoal) }));
+    });
     document.getElementById("lobby-mode-sel")?.addEventListener("change", e => {
       state.mp.updateSettings({ puzzleMode: e.target.value });
     });
@@ -1298,8 +1394,14 @@ function renderLobbyScreen() {
 
 function hostLaunchNextRound() {
   if (!state.mp?.isHost || !state.mpRoom) return;
-  const mode = state.mpRoom.settings.puzzleMode || "mixed";
   const g = state.graph;
+  if (state.mpRoom.settings.gameFormat === "sprint") {
+    const goal = state.mpRoom.settings.sprintGoal || 5;
+    const deck = generateSprintDeck(g, goal);
+    state.mp.startSprint(deck, goal);
+    return;
+  }
+  const mode = state.mpRoom.settings.puzzleMode || "mixed";
   const p = mode === "daily"
     ? getDailyPuzzle(g, getTodayDateStr(), false)
     : getRandomPuzzle(g, mode);
@@ -1363,6 +1465,28 @@ function broadcastMyMpProgress(statusOverride = null) {
     ? 0
     : getDistanceToTarget(g, curNode.type, curNode.id, s.puzzle.targetId, s.puzzle.rule);
   const heat = distanceToHeat(dist, status === "won");
+
+  if (s.puzzle.isSprint && state.sprint) {
+    const sp = state.sprint;
+    state.mp.sendProgress({
+      status,
+      solvedCount: sp.solvedCount,
+      puzzleIndex: sp.puzzleIndex,
+      totalLinks: sp.totalLinks + (s.chain.length - 1),
+      links: s.chain.length - 1,
+      timeMs: Math.max(0, Date.now() - sp.startedAt),
+      currentLabel: curNode.label,
+      currentType: curNode.type,
+      distance: dist,
+      heatLevel: heat.level,
+      heatBars: heat.bars,
+      heatLabel: status === "won" ? `🏆 ${sp.solvedCount}/${sp.goal}` : `P${sp.solvedCount + 1}/${sp.goal} · ${heat.label}`,
+      solvedLog: sp.solvedLog,
+      chain: s.chain
+    });
+    return;
+  }
+
   state.mp.sendProgress({
     status,
     links: s.chain.length - 1,
@@ -1400,7 +1524,10 @@ function startTimer() {
   stopTimer();
   state.timerHandle = setInterval(() => {
     if (!state.session || state.session.ended || document.hidden) return;
-    state.session.elapsedMs = Date.now() - state.session.startedAt;
+    const baseStart = (state.session.puzzle.isSprint && state.sprint)
+      ? state.sprint.startedAt
+      : state.session.startedAt;
+    state.session.elapsedMs = Math.max(0, Date.now() - baseStart);
     const el = document.getElementById("banner-timer");
     if (el) el.textContent = formatTime(state.session.elapsedMs);
   }, 250);
@@ -1438,8 +1565,14 @@ function updateGameBanner() {
   let mpStripHtml = "";
   if (isMp) {
     const room = state.mpRoom;
+    const isSprintRoom = room.mode === "sprint";
+    const goal = room.sprintGoal || 5;
     const dl = room.closingDeadline;
     const remSec = dl ? Math.max(0, Math.ceil((dl - Date.now()) / 1000)) : null;
+
+    const orderedPlayers = isSprintRoom
+      ? [...room.players].sort((a, b) => (b.round?.solvedCount || 0) - (a.round?.solvedCount || 0) || (a.round?.distance ?? 9) - (b.round?.distance ?? 9))
+      : room.players;
 
     mpStripHtml = `
       ${dl ? `
@@ -1450,9 +1583,28 @@ function updateGameBanner() {
       ` : ""}
       <div class="mp-live-strip">
         <div class="mp-live-strip-inner">
-          ${room.players.map(pl => {
+          ${orderedPlayers.map(pl => {
             const r = pl.round || {};
             const isMe = pl.id === state.mp?.myId;
+            if (isSprintRoom) {
+              const sc = r.solvedCount || 0;
+              const whereText = r.status === "won"
+                ? `🏆 WON ${sc}/${goal} (${formatTime(r.timeMs)})`
+                : `P${Math.min(sc + 1, goal)} · On: ${r.currentLabel || sm.t} (${r.links || 0}L)`;
+              return `
+                <button type="button" class="mp-racer-pill ${isMe ? "is-me" : ""}" data-level="${sc >= goal ? 5 : 3}" data-open-mp-live="1" title="Click to view live sprint tracker">
+                  <div class="mp-racer-top">
+                    <span class="mp-racer-name">${esc(pl.name)}${isMe ? " (You)" : ""}</span>
+                    <span class="mp-racer-pts">${sc}/${goal} · ${pl.score || 0}p</span>
+                  </div>
+                  <div class="sprint-blocks">
+                    ${Array.from({ length: goal }, (_, i) => `<span class="${i < sc ? "done" : i === sc ? "current" : ""}"></span>`).join("")}
+                  </div>
+                  <div class="mp-racer-where">${esc(whereText)}</div>
+                </button>
+              `;
+            }
+
             const bars = r.heatBars || 1;
             const lvl = r.heatLevel ?? 1;
             const whereText = r.status === "won"
@@ -1483,6 +1635,7 @@ function updateGameBanner() {
   banner.innerHTML = `
     <div class="game-banner-inner">
       <div class="game-journey">
+        ${p.isSprint && state.sprint ? `<span class="sticker" style="font-size:11px;padding:2px 8px;transform:none;flex-shrink:0;">⚡ ${state.sprint.solvedCount}/${state.sprint.goal}</span>` : ""}
         <div class="journey-chip start" title="Starting film: ${esc(sm.t)}">
           <span class="slug-ink" style="font-size:9px;">START</span>
           <span class="title-truncate">${esc(sm.t)}</span>
@@ -1511,11 +1664,15 @@ function updateGameBanner() {
           <strong id="banner-timer">${formatTime(s.elapsedMs)}</strong>
         </div>
 
-        ${!s.ended ? `
+        ${!s.ended ? (p.isSprint ? `
+          <button type="button" class="giveup-btn" id="banner-skip-sprint" title="Swap to a backup puzzle (does not count as a win)">
+            <span>Skip →</span>
+          </button>
+        ` : `
           <button type="button" class="giveup-btn" id="banner-giveup-btn">
             ${SVG_FLAG}<span>Give Up</span>
           </button>
-        ` : `
+        `) : `
           <button type="button" class="schedule-play-pill" id="banner-results-btn">
             ${isMp ? "Standings" : "Results"}
           </button>
@@ -1529,10 +1686,15 @@ function updateGameBanner() {
   document.getElementById("banner-trail-btn")?.addEventListener("click", () => openTrailModal());
   document.getElementById("banner-rule-btn")?.addEventListener("click", () => showToast(`${p.rule.name}: ${p.rule.description}`));
   document.getElementById("banner-giveup-btn")?.addEventListener("click", () => openGiveUpConfirm());
+  document.getElementById("banner-skip-sprint")?.addEventListener("click", () => skipSprintPuzzle());
   document.getElementById("banner-results-btn")?.addEventListener("click", () => {
     if (isMp) {
-      if (state.mpRoom?.phase === "round-over") openMpRoundResultsModal();
-      else openMpLiveModal();
+      if (state.mpRoom?.phase === "round-over") {
+        if (state.mpRoom.mode === "sprint") openSprintResultsModal();
+        else openMpRoundResultsModal();
+      } else {
+        openMpLiveModal();
+      }
     } else {
       openResultModal();
     }
@@ -1542,6 +1704,36 @@ function updateGameBanner() {
   });
 }
 
+function skipSprintPuzzle() {
+  if (!state.sprint || !state.session || state.session.ended) return;
+  const sp = state.sprint;
+  const opt = state.session.puzzle.optimalPath.map(n => n.label).join(" → ");
+  playErrorBuzz();
+  showToast(`Skipped! Path was: ${opt}`);
+
+  sp.puzzleIndex += 1;
+  if (sp.puzzleIndex >= sp.deck.length) {
+    // Generate an extra backup puzzle on the fly if they skipped past all backups
+    const extra = generateSprintDeck(state.graph, 1)[0];
+    sp.deck.push(extra);
+  }
+  const nextItem = sp.deck[sp.puzzleIndex];
+  const nextPuzzle = {
+    key: `mp-sprint:${state.mpRoom?.code}:r${state.mpRoom?.roundNum}:${sp.puzzleIndex}`,
+    isMultiplayer: true,
+    isSprint: true,
+    isFree: true,
+    isHard: false,
+    rule: null,
+    title: nextItem.title,
+    startId: nextItem.startId,
+    targetId: nextItem.targetId,
+    optimalLinks: nextItem.optimalLinks,
+    optimalPath: nextItem.optimalPath
+  };
+  openPuzzleEntry(nextPuzzle, true, 3);
+}
+
 function advanceToPerson(pid) {
   const s = state.session;
   if (!s || s.ended) return;
@@ -1549,9 +1741,11 @@ function advanceToPerson(pid) {
   const curMovie = g.movies[s.currentId];
   const check = isPersonAllowedFromMovie(curMovie, pid, s.puzzle.rule);
   if (!check.allowed) {
+    playErrorBuzz();
     showToast(check.reason);
     return;
   }
+  playLinkClick(false);
   const person = g.people[pid];
   s.currentType = "person";
   s.currentId = pid;
@@ -1577,6 +1771,7 @@ function advanceToMovie(mid) {
   const movie = g.movies[mid];
   const check = isMovieAllowed(movie, s.puzzle.targetId, s.puzzle.rule);
   if (!check.allowed) {
+    playErrorBuzz();
     showToast(check.reason);
     return;
   }
@@ -1590,6 +1785,8 @@ function advanceToMovie(mid) {
     finishSession(true, false, false);
     return;
   }
+
+  playLinkClick(true);
 
   if (s.puzzle.maxLinks && (s.chain.length - 1) >= s.puzzle.maxLinks) {
     finishSession(false, false, true);
@@ -1613,6 +1810,61 @@ function finishSession(won, gaveUp, outOfLinks) {
   stopTimer();
 
   const links = s.chain.length - 1;
+
+  // SPRINT RACE MODE: Handle back-to-back puzzles until goal (3, 5, or 10) reached!
+  if (s.puzzle.isSprint && state.sprint && state.mp) {
+    const sp = state.sprint;
+    if (won) {
+      sp.solvedCount += 1;
+      sp.totalLinks += links;
+      sp.solvedLog.push({
+        startTitle: state.graph.movies[s.puzzle.startId].t,
+        targetTitle: state.graph.movies[s.puzzle.targetId].t,
+        links
+      });
+
+      if (sp.solvedCount >= sp.goal) {
+        // WE WON THE SPRINT!!
+        playSprintVictory();
+        broadcastMyMpProgress("won");
+        updateGameBanner();
+        if (state.mpRoom?.phase === "round-over") openSprintResultsModal();
+        return;
+      }
+
+      // Solved puzzle k of N -> chime + quick 3s reveal countdown into next puzzle!
+      playPuzzleSolved();
+      showToast(`✓ Puzzle ${sp.solvedCount}/${sp.goal} solved in ${links} links! Next up…`);
+      sp.puzzleIndex += 1;
+      if (sp.puzzleIndex >= sp.deck.length) {
+        sp.deck.push(generateSprintDeck(state.graph, 1)[0]);
+      }
+      broadcastMyMpProgress("playing");
+
+      const nextItem = sp.deck[sp.puzzleIndex];
+      const nextPuzzle = {
+        key: `mp-sprint:${state.mpRoom?.code}:r${state.mpRoom?.roundNum}:${sp.puzzleIndex}`,
+        isMultiplayer: true,
+        isSprint: true,
+        isFree: true,
+        isHard: false,
+        rule: null,
+        title: nextItem.title,
+        startId: nextItem.startId,
+        targetId: nextItem.targetId,
+        optimalLinks: nextItem.optimalLinks,
+        optimalPath: nextItem.optimalPath
+      };
+      openPuzzleEntry(nextPuzzle, true, 3);
+      return;
+    }
+    broadcastMyMpProgress("gaveup");
+    return;
+  }
+
+  if (won) playPuzzleSolved();
+  else playErrorBuzz();
+
   if (!s.puzzle.isTutorial && !s.puzzle.isMultiplayer) {
     savePuzzleRecord(state.graph.lang, s.puzzle.key, {
       won,
@@ -2062,7 +2314,14 @@ function renderMpLiveModalBody() {
   const room = state.mpRoom;
   if (!container || !room) return;
 
+  const isSprint = room.mode === "sprint";
+  const goal = room.sprintGoal || 5;
+
   const sorted = [...room.players].sort((a, b) => {
+    if (isSprint) {
+      const scDiff = (b.round?.solvedCount || 0) - (a.round?.solvedCount || 0);
+      if (scDiff !== 0) return scDiff;
+    }
     const aWon = a.round?.status === "won" ? 1 : 0;
     const bWon = b.round?.status === "won" ? 1 : 0;
     if (aWon !== bWon) return bWon - aWon;
@@ -2075,6 +2334,7 @@ function renderMpLiveModalBody() {
         const r = pl.round || {};
         const isMe = pl.id === state.mp?.myId;
         const bars = r.heatBars || 1;
+        const sc = r.solvedCount || 0;
         const trail = (r.chain || []).map(n => n.label).join(" → ");
         return `
           <div style="padding:12px;border-radius:10px;border:2px solid ${isMe ? "var(--accent)" : "var(--ticket-rim)"};background:var(--ticket-paper-2);">
@@ -2083,14 +2343,20 @@ function renderMpLiveModalBody() {
                 <span class="player-dot" style="width:28px;height:28px;font-size:13px;background:${esc(pl.color)};">${esc(initials(pl.name))}</span>
                 <strong style="font-size:14px;">${esc(pl.name)}${isMe ? " (You)" : ""}</strong>
               </div>
-              <span class="mono" style="font-size:13px;font-weight:700;color:var(--ticket-accent);">${pl.score || 0} pts</span>
+              <span class="mono" style="font-size:13px;font-weight:700;color:var(--ticket-accent);">${isSprint ? `${sc}/${goal} · ` : ""}${pl.score || 0} pts</span>
             </div>
             <div style="display:flex;align-items:center;gap:10px;margin:8px 0 5px;">
-              <div class="heat-track" style="flex:1;">
-                ${[1, 2, 3, 4, 5].map(n => `<span class="${n <= bars ? "lit" : ""}" style="${n <= bars ? "background:var(--accent);" : ""}"></span>`).join("")}
-              </div>
+              ${isSprint ? `
+                <div class="sprint-blocks" style="flex:1;">
+                  ${Array.from({ length: goal }, (_, i) => `<span class="${i < sc ? "done" : i === sc ? "current" : ""}"></span>`).join("")}
+                </div>
+              ` : `
+                <div class="heat-track" style="flex:1;">
+                  ${[1, 2, 3, 4, 5].map(n => `<span class="${n <= bars ? "lit" : ""}" style="${n <= bars ? "background:var(--accent);" : ""}"></span>`).join("")}
+                </div>
+              `}
               <span class="mono" style="font-size:11px;font-weight:700;">
-                ${r.status === "won" ? `✓ ${r.links} links · ${formatTime(r.timeMs)}` : `${r.links || 0} links · ${esc(r.heatLabel || "Playing")}`}
+                ${r.status === "won" ? `✓ ${isSprint ? `${sc}/${goal}` : `${r.links} links`} · ${formatTime(r.timeMs)}` : `${r.links || 0} links · ${esc(r.heatLabel || "Playing")}`}
               </span>
             </div>
             <div class="mono" style="font-size:11px;color:var(--ticket-muted);line-height:1.45;word-break:break-word;">
@@ -2101,8 +2367,8 @@ function renderMpLiveModalBody() {
       }).join("")}
     </div>
     <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;">
-      ${state.session?.ended && state.mp?.isHost && room.phase !== "round-over" ? `
-        <button type="button" class="btn-lobby" style="padding:10px 14px;font-size:16px;" id="mp-force-end">End Round Now</button>
+      ${state.mp?.isHost && room.phase !== "round-over" ? `
+        <button type="button" class="btn-lobby" style="padding:10px 14px;font-size:16px;" id="mp-force-end">End ${isSprint ? "Sprint" : "Round"} Now</button>
       ` : ""}
       <button type="button" class="btn-marquee" style="padding:10px 18px;font-size:16px;" id="mp-live-close">Close</button>
     </div>
@@ -2110,7 +2376,97 @@ function renderMpLiveModalBody() {
 
   document.getElementById("mp-live-close")?.addEventListener("click", closeModal);
   document.getElementById("mp-force-end")?.addEventListener("click", () => {
-    if (state.mp?.isHost) state.mp._finalizeRound();
+    if (!state.mp?.isHost) return;
+    if (isSprint) state.mp._finalizeSprint();
+    else state.mp._finalizeRound();
+  });
+}
+
+function openSprintResultsModal() {
+  const room = state.mpRoom;
+  if (!room) return;
+  const goal = room.sprintGoal || 5;
+  const winner = room.players.find(p => p.id === room.sprintWinnerId);
+  const ranked = [...room.players].sort((a, b) => {
+    if (a.id === room.sprintWinnerId) return -1;
+    if (b.id === room.sprintWinnerId) return 1;
+    const scDiff = (b.round?.solvedCount || 0) - (a.round?.solvedCount || 0);
+    if (scDiff !== 0) return scDiff;
+    return (a.round?.totalLinks || 999) - (b.round?.totalLinks || 999);
+  });
+  const deck = (room.sprintDeck || []).slice(0, goal);
+
+  showModal(`
+    <div class="text-center">
+      <span class="sticker" style="transform:none;">⚡ First to ${goal} Sprint Complete!</span>
+      <h2 class="marquee-text" style="font-size:40px;margin:8px 0 4px;">
+        ${winner ? `🏆 ${esc(winner.name)} Wins!` : "Sprint Finished"}
+      </h2>
+      ${winner ? `
+        <p class="mono" style="margin:0;font-size:12px;color:var(--ticket-muted);">
+          Solved ${goal}/${goal} puzzles in ${formatTime(winner.round?.timeMs || 0)} (${winner.round?.totalLinks || 0} total links)
+        </p>
+      ` : ""}
+    </div>
+
+    <table class="standings-table">
+      <thead>
+        <tr>
+          <th>Player</th>
+          <th>Solved</th>
+          <th>Links</th>
+          <th>+Pts</th>
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${ranked.map((pl, idx) => {
+          const r = pl.round || {};
+          return `
+            <tr class="${pl.id === room.sprintWinnerId ? "selected-row" : ""}">
+              <td><strong>${idx + 1}. ${esc(pl.name)}</strong>${pl.id === state.mp?.myId ? " <small>(You)</small>" : ""}</td>
+              <td class="mono" style="font-weight:700;color:${(r.solvedCount || 0) >= goal ? "var(--reel)" : "inherit"};">${r.solvedCount || 0}/${goal}</td>
+              <td class="mono">${r.totalLinks || 0}</td>
+              <td class="mono" style="color:var(--reel);font-weight:700;">+${pl.lastRoundPts || 0}</td>
+              <td class="mono" style="font-weight:700;color:var(--ticket-accent);">${pl.score || 0}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+
+    <hr class="perf" />
+    <span class="slug-ink">Sprint Deck Optimal Paths</span>
+    <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;">
+      ${deck.map((item, i) => `
+        <div style="padding:8px 10px;border-radius:8px;background:var(--ticket-paper-2);border:1px solid var(--ticket-rim);font-size:12px;">
+          <div style="font-weight:700;">${i + 1}. ${esc(item.startTitle)} → ${esc(item.targetTitle)} <span class="mono" style="font-size:10px;color:var(--ticket-accent);">(${item.optimalLinks}L)</span></div>
+          <div class="mono" style="font-size:10px;color:var(--ticket-muted);margin-top:2px;">${esc((item.optimalPath || []).map(n => n.label).join(" → "))}</div>
+        </div>
+      `).join("")}
+    </div>
+
+    <hr class="perf" />
+
+    ${state.mp?.isHost ? `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button type="button" class="btn-marquee" style="padding:12px;font-size:18px;" id="sp-race-again">Race Again ⚡</button>
+        <button type="button" class="btn-outline" style="padding:12px;font-size:18px;" id="sp-back-lobby">Lobby Room</button>
+      </div>
+    ` : `
+      <p class="text-center mono" style="font-size:12px;color:var(--ticket-muted);margin:0;">
+        Waiting for host to launch the next race…
+      </p>
+    `}
+  `);
+
+  document.getElementById("sp-race-again")?.addEventListener("click", () => {
+    closeModal();
+    hostLaunchNextRound();
+  });
+  document.getElementById("sp-back-lobby")?.addEventListener("click", () => {
+    closeModal();
+    state.mp.returnToLobby();
   });
 }
 

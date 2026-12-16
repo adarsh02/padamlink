@@ -93,11 +93,17 @@ export class MultiplayerClient {
           hostId: this.myId,
           phase: "waiting", // "waiting" | "countdown" | "playing" | "round-over"
           roundNum: 0,
+          mode: "classic", // "classic" | "sprint"
           settings: {
-            puzzleMode: "mixed", // "mixed" | "tricky" | "wildcard"
+            gameFormat: "classic", // "classic" | "sprint"
+            sprintGoal: 5,         // 3 | 5 | 10
+            puzzleMode: "mixed",   // "mixed" | "tricky" | "wildcard" | "daily"
             closingSec: 45
           },
           puzzle: null,
+          sprintDeck: null,
+          sprintGoal: 5,
+          sprintWinnerId: null,
           countdownEndsAt: null,
           closingDeadline: null,
           players: [
@@ -250,11 +256,23 @@ export class MultiplayerClient {
           if (msg.type === "room-state" && msg.room) {
             const prevPhase = this.room?.phase;
             const prevRound = this.room?.roundNum;
+            const prevRoom = this.room;
             this.room = msg.room;
             if (!settled) {
               settled = true;
               clearTimeout(failTimer);
               resolve(this.room);
+            }
+            if (prevRoom && this.room.mode === "sprint" && this.room.phase === "playing" && this.cb.onFriendScored) {
+              for (const pl of this.room.players) {
+                if (pl.id === this.myId) continue;
+                const oldPl = prevRoom.players.find(x => x.id === pl.id);
+                const oldCnt = oldPl?.round?.solvedCount || 0;
+                const newCnt = pl.round?.solvedCount || 0;
+                if (newCnt > oldCnt) {
+                  this.cb.onFriendScored(pl.name, newCnt, this.room.sprintGoal);
+                }
+              }
             }
             this._emitState();
             if (this.cb.onPhaseChange && (prevPhase !== this.room.phase || prevRound !== this.room.roundNum)) {
@@ -309,8 +327,11 @@ export class MultiplayerClient {
     if (!this.isHost || !this.room) return;
     this._clearClosingTimer();
     this.room.roundNum += 1;
+    this.room.mode = "classic";
     this.room.phase = "countdown";
     this.room.puzzle = puzzlePayload;
+    this.room.sprintDeck = null;
+    this.room.sprintWinnerId = null;
     this.room.countdownEndsAt = Date.now() + 5000;
     this.room.closingDeadline = null;
 
@@ -318,6 +339,7 @@ export class MultiplayerClient {
       p.lastRoundPts = 0;
       p.round = {
         status: "playing",
+        solvedCount: 0,
         links: 0,
         timeMs: 0,
         currentLabel: puzzlePayload.startTitle,
@@ -333,7 +355,51 @@ export class MultiplayerClient {
     this._broadcastRoom();
     if (this.cb.onPhaseChange) this.cb.onPhaseChange(this.room, "waiting");
 
-    // Flip room phase to "playing" after 5s countdown completes
+    setTimeout(() => {
+      if (this.isHost && this.room && this.room.phase === "countdown") {
+        this.room.phase = "playing";
+        this._broadcastRoom();
+      }
+    }, 5200);
+  }
+
+  startSprint(sprintDeck, sprintGoal = 5) {
+    if (!this.isHost || !this.room || !sprintDeck?.length) return;
+    this._clearClosingTimer();
+    this.room.roundNum += 1;
+    this.room.mode = "sprint";
+    this.room.phase = "countdown";
+    this.room.sprintGoal = sprintGoal;
+    this.room.sprintDeck = sprintDeck;
+    this.room.puzzle = sprintDeck[0];
+    this.room.sprintWinnerId = null;
+    this.room.countdownEndsAt = Date.now() + 5000;
+    this.room.closingDeadline = null;
+
+    const first = sprintDeck[0];
+    for (const p of this.room.players) {
+      p.lastRoundPts = 0;
+      p.round = {
+        status: "playing",
+        solvedCount: 0,
+        puzzleIndex: 0,
+        totalLinks: 0,
+        links: 0,
+        timeMs: 0,
+        currentLabel: first.startTitle,
+        currentType: "movie",
+        distance: first.optimalLinks,
+        heatLevel: 1,
+        heatBars: 1,
+        heatLabel: `Puzzle 1/${sprintGoal}`,
+        solvedLog: [],
+        chain: [{ type: "movie", id: first.startId, label: first.startTitle }]
+      };
+    }
+
+    this._broadcastRoom();
+    if (this.cb.onPhaseChange) this.cb.onPhaseChange(this.room, "waiting");
+
     setTimeout(() => {
       if (this.isHost && this.room && this.room.phase === "countdown") {
         this.room.phase = "playing";
@@ -362,12 +428,34 @@ export class MultiplayerClient {
   }
 
   _applyPlayerProgress(playerId, progress) {
-    if (!this.isHost || !this.room) return;
+    if (!this.isHost || !this.room || this.room.phase === "round-over") return;
     const p = this.room.players.find(x => x.id === playerId);
     if (!p) return;
+
+    const prevSolved = p.round?.solvedCount || 0;
     p.round = { ...p.round, ...progress };
 
-    // If someone just won first, start the closing timer (if enabled & others still playing)
+    if (this.room.mode === "sprint") {
+      const newSolved = p.round.solvedCount || 0;
+      if (newSolved > prevSolved && playerId !== this.myId && this.cb.onFriendScored) {
+        this.cb.onFriendScored(p.name, newSolved, this.room.sprintGoal);
+      }
+      if (newSolved >= this.room.sprintGoal && !this.room.sprintWinnerId) {
+        this.room.sprintWinnerId = playerId;
+        p.round.status = "won";
+        p.round.heatLabel = `🏆 ${newSolved}/${this.room.sprintGoal} WINNER!`;
+        this._finalizeSprint();
+        return;
+      }
+      const anyPlaying = this.room.players.some(x => x.round && x.round.status === "playing");
+      if (!anyPlaying) {
+        this._finalizeSprint();
+        return;
+      }
+      this._broadcastRoom();
+      return;
+    }
+
     if (progress.status === "won" && !this.room.closingDeadline && this.room.settings.closingSec > 0) {
       const stillPlaying = this.room.players.some(x => x.round && x.round.status === "playing");
       if (stillPlaying) {
@@ -389,6 +477,33 @@ export class MultiplayerClient {
 
     this._checkRoundCompletion();
     this._broadcastRoom();
+  }
+
+  _finalizeSprint() {
+    this._clearClosingTimer();
+    this.room.phase = "round-over";
+    this.room.closingDeadline = null;
+
+    const ranked = [...this.room.players].sort((a, b) => {
+      if (a.id === this.room.sprintWinnerId) return -1;
+      if (b.id === this.room.sprintWinnerId) return 1;
+      const scDiff = (b.round?.solvedCount || 0) - (a.round?.solvedCount || 0);
+      if (scDiff !== 0) return scDiff;
+      return (a.round?.totalLinks || 999) - (b.round?.totalLinks || 999);
+    });
+
+    ranked.forEach((p, idx) => {
+      const solved = p.round?.solvedCount || 0;
+      let pts = solved * 25;
+      if (p.id === this.room.sprintWinnerId) pts = 250;
+      else if (idx === 1 && solved > 0) pts += 60;
+      else if (idx === 2 && solved > 0) pts += 30;
+      p.lastRoundPts = pts;
+      p.score = (p.score || 0) + pts;
+    });
+
+    this._broadcastRoom();
+    if (this.cb.onPhaseChange) this.cb.onPhaseChange(this.room, "playing");
   }
 
   _checkRoundCompletion() {

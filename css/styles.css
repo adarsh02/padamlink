@@ -2715,3 +2715,85 @@ html:not([data-theme="light"]) .giveup-btn { color: #f49c86; }
   margin-left: -4px;
   flex-shrink: 0;
 }
+
+
+/* ==========================================================================
+   Multiplayer Sprint Race (First to 3 / 5 / 10 Puzzles) Controls & Progress
+   ========================================================================== */
+.format-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.format-choice-btn {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 2px solid var(--ticket-rim);
+  background: var(--ticket-paper-2);
+  color: var(--ticket-ink);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.format-choice-btn:hover { border-color: var(--accent); }
+.format-choice-btn.active {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 22%, var(--ticket-paper-2));
+  box-shadow: 0 3px 0 var(--slab-shadow-soft);
+}
+.format-choice-btn strong {
+  font-family: var(--font-display);
+  font-size: 21px;
+  letter-spacing: 0.04em;
+}
+.format-choice-btn span {
+  font-size: 11px;
+  color: var(--ticket-muted);
+}
+
+.sprint-goal-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+.sprint-goal-btn {
+  padding: 10px 8px;
+  border-radius: 9px;
+  border: 2px solid var(--ticket-rim);
+  background: var(--ticket-paper-2);
+  color: var(--ticket-ink);
+  font-family: var(--font-display);
+  font-size: 20px;
+  letter-spacing: 0.05em;
+  text-align: center;
+  transition: all 0.14s;
+}
+.sprint-goal-btn:hover { border-color: var(--accent); }
+.sprint-goal-btn.active {
+  background: var(--accent);
+  color: var(--ink);
+  border-color: var(--ink);
+  box-shadow: 0 3px 0 #7a5410;
+}
+
+.sprint-blocks {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+}
+.sprint-blocks span {
+  flex: 1;
+  height: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ticket-ink) 14%, transparent);
+}
+.sprint-blocks span.done {
+  background: var(--reel);
+}
+.sprint-blocks span.current {
+  background: var(--accent);
+}

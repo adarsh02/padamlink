@@ -113,9 +113,15 @@ export async function loadGraph(lang) {
     ? raw.endpointPool
     : movies.filter(m => m.p && m.v >= 1500 && m.r >= 6.2 && m.c.length >= 4).map(m => m.id);
 
-  // Extended deep-cut pool (still recognizable, >= 600 IMDb votes + poster)
+  // Extended deep-cut pool (still recognizable, >= 1,000 IMDb votes + poster — avoids ultra-niche titles!)
   const deepPool = movies
-    .filter(m => m.p && m.v >= 600 && m.r >= 6.0 && m.y > 1955 && m.c.length >= 3)
+    .filter(m => m.p && m.v >= 1000 && m.r >= 6.0 && m.y > 1960 && m.c.length >= 3)
+    .map(m => m.id);
+
+  // Mainstream Sprint Pool (well-known household hits only — fast & super recognizable for Race to 3/5/10!)
+  const sprintMinVotes = raw.lang === "ta" ? 4500 : 3200;
+  const sprintPool = movies
+    .filter(m => m.p && m.v >= sprintMinVotes && (m.tc || 0) >= 15 && m.r >= 6.4 && m.y >= 1985 && m.c.length >= 5)
     .map(m => m.id);
 
   const graph = {
@@ -125,7 +131,8 @@ export async function loadGraph(lang) {
     movies,
     people,
     endpointPool,
-    deepPool,
+    deepPool: deepPool.length >= 40 ? deepPool : endpointPool,
+    sprintPool: sprintPool.length >= 40 ? sprintPool : endpointPool.slice(0, 120),
     curated: Array.isArray(raw.curated) ? raw.curated : []
   };
 
@@ -719,6 +726,98 @@ export function getRandomPuzzle(graph, difficulty = "mixed") {
     optimalLinks: sp.links,
     optimalPath: sp.path
   };
+}
+
+// Generate a single breezy, mainstream Sprint Race puzzle (well-known hits only, 1-2 hops = 2-4 links!)
+// Slightly easier & punchier so racing 3, 5, or 10 back-to-back feels thrilling and never ultra-niche!
+export function getSprintPuzzle(graph, excludeMovieIds = new Set()) {
+  const pool = graph.sprintPool;
+  const rng = Math.random;
+
+  // Prefer accessible 4-link (2-hop) puzzles with healthy bridges (and ~20% snappy 2-link 1-hop speed rounds!)
+  const wantQuick1Hop = rng() < 0.22;
+
+  for (let tries = 0; tries < 220; tries++) {
+    const a = pool[Math.floor(rng() * pool.length)];
+    const b = pool[Math.floor(rng() * pool.length)];
+    if (a === b) continue;
+    if (excludeMovieIds.has(a) || excludeMovieIds.has(b)) continue;
+    const ma = graph.movies[a];
+    const mb = graph.movies[b];
+    if (sameFranchise(ma, mb)) continue;
+
+    const bridges = countFourLinkBridges(graph, a, b);
+    if (wantQuick1Hop) {
+      // Quick 1-hop (2-link) speed sprint — make sure they don't share the exact same lead hero (c[0]) so it's still fun!
+      if (bridges === 999) {
+        const sameLead = ma.c?.[0] !== undefined && ma.c[0] === mb.c?.[0];
+        if (sameLead && tries < 140) continue;
+        const sp = findShortestPath(graph, a, b, null);
+        if (sp && sp.links === 2) {
+          return {
+            startId: a,
+            targetId: b,
+            startTitle: ma.t,
+            targetTitle: mb.t,
+            title: craftPuzzleTitle(graph, ma, mb, 2, `sp:${a}-${b}`),
+            optimalLinks: sp.links,
+            optimalPath: sp.path
+          };
+        }
+      }
+    } else {
+      // Breezy 2-hop (4-link) sprint with >= 2 bridges so it's solvable fast under race pressure!
+      if (bridges >= 2 && bridges !== 999) {
+        const sp = findShortestPath(graph, a, b, null);
+        if (sp && sp.links === 4) {
+          return {
+            startId: a,
+            targetId: b,
+            startTitle: ma.t,
+            targetTitle: mb.t,
+            title: craftPuzzleTitle(graph, ma, mb, 4, `sp:${a}-${b}`),
+            optimalLinks: sp.links,
+            optimalPath: sp.path
+          };
+        }
+      }
+    }
+  }
+
+  // Reliable fallback from sprintPool
+  const fallback = findInterestingPair(graph, rng, {
+    pool,
+    minLinks: 2,
+    maxLinks: 4,
+    maxBridgesFor4: 999,
+    maxTries: 120
+  });
+  const a = fallback ? fallback.startId : pool[0];
+  const b = fallback ? fallback.targetId : pool[Math.min(10, pool.length - 1)];
+  const sp = fallback ? fallback.shortest : findShortestPath(graph, a, b, null);
+  return {
+    startId: a,
+    targetId: b,
+    startTitle: graph.movies[a].t,
+    targetTitle: graph.movies[b].t,
+    title: craftPuzzleTitle(graph, graph.movies[a], graph.movies[b], sp.links, `spfb:${a}-${b}`),
+    optimalLinks: sp.links,
+    optimalPath: sp.path
+  };
+}
+
+// Generate an ordered deck of N distinct mainstream Sprint puzzles (+ 6 extra backups for skips!)
+export function generateSprintDeck(graph, targetWins = 5) {
+  const totalNeeded = targetWins + 6;
+  const used = new Set();
+  const deck = [];
+  for (let i = 0; i < totalNeeded; i++) {
+    const p = getSprintPuzzle(graph, used);
+    used.add(p.startId);
+    used.add(p.targetId);
+    deck.push(p);
+  }
+  return deck;
 }
 
 export function getTutorialPuzzle(graph) {
