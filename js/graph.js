@@ -13,6 +13,11 @@ export function backdropUrl(path) {
   return `${TMDB_IMG}/w780${path}`;
 }
 
+export function personPhotoUrl(filename, width = 260) {
+  if (!filename) return "";
+  return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(filename)}?width=${width}`;
+}
+
 function hashString(str) {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -58,9 +63,11 @@ export async function loadGraph(lang) {
   if (!res.ok) throw new Error(`Failed to load ${file}`);
   const raw = await res.json();
 
+  const photoMap = raw.personPhotos || {};
   const people = raw.people.map((name, id) => ({
     id,
     name,
+    photo: photoMap[String(id)] || "",
     movies: [],
     roleCounts: { Actor: 0, Director: 0, Composer: 0, Writer: 0 }
   }));

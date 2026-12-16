@@ -5,7 +5,7 @@ import {
   SVG_TROPHY, SVG_SHUFFLE, SVG_FLAG
 } from "./svg.js";
 import {
-  loadGraph, posterUrl, backdropUrl, getTodayDateStr, formatShortDate,
+  loadGraph, posterUrl, backdropUrl, personPhotoUrl, getTodayDateStr, formatShortDate,
   getDailyPuzzle, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat
@@ -1701,16 +1701,21 @@ function renderMovieDetail(movieId) {
   const q = state.creditQuery.trim().toLowerCase();
   const castPeople = (m.c || []).map((pid, idx) => ({ person: g.people[pid], billing: idx })).filter(x => x.person);
   const filteredCast = q ? castPeople.filter(x => x.person.name.toLowerCase().includes(q)) : castPeople;
+  const filteredDirs = q ? dirs.filter(p => p.name.toLowerCase().includes(q)) : dirs;
+  const filteredComps = q ? comps.filter(p => p.name.toLowerCase().includes(q)) : comps;
+  const filteredWriters = q ? writers.filter(p => p.name.toLowerCase().includes(q)) : writers;
+  const totalPeople = castPeople.length;
 
   const renderCrewPills = (list, roleClass, icon) => list.map(p => {
     const allowed = isPersonAllowedFromMovie(m, p.id, rule);
     const isCoached = coach && !coach.offTrack && coach.next?.type === "person" && coach.next.id === p.id;
+    const dp = personPhotoUrl(p.photo, 96);
     return `
       <button type="button"
         class="crew-pill ${roleClass} ${!allowed.allowed ? "blocked" : ""} ${isCoached ? "coached-pulse" : ""}"
         data-pick-person="${p.id}"
         ${!allowed.allowed ? `title="${esc(allowed.reason)}"` : ""}>
-        ${icon}
+        ${dp ? `<img src="${esc(dp)}" alt="" class="crew-dp-mini" loading="lazy" onerror="this.remove();" />` : icon}
         <span>${esc(p.name)}</span>
         <span class="mono" style="font-size:10px;opacity:0.65;">(${p.movies.length})</span>
       </button>
@@ -1758,22 +1763,22 @@ function renderMovieDetail(movieId) {
             ${m.o ? `<p class="detail-overview">${esc(m.o)}</p>` : ""}
 
             <div class="crew-rows">
-              ${dirs.length ? `
+              ${filteredDirs.length ? `
                 <div class="crew-row">
                   <span class="crew-role-lbl dir">Director</span>
-                  <div class="crew-pills">${renderCrewPills(dirs, "dir", SVG_USER)}</div>
+                  <div class="crew-pills">${renderCrewPills(filteredDirs, "dir", SVG_USER)}</div>
                 </div>
               ` : ""}
-              ${comps.length ? `
+              ${filteredComps.length ? `
                 <div class="crew-row">
                   <span class="crew-role-lbl music">Music</span>
-                  <div class="crew-pills">${renderCrewPills(comps, "music", SVG_MUSIC)}</div>
+                  <div class="crew-pills">${renderCrewPills(filteredComps, "music", SVG_MUSIC)}</div>
                 </div>
               ` : ""}
-              ${writers.length ? `
+              ${filteredWriters.length ? `
                 <div class="crew-row">
                   <span class="crew-role-lbl writer">Writer</span>
-                  <div class="crew-pills">${renderCrewPills(writers, "writer", SVG_PEN)}</div>
+                  <div class="crew-pills">${renderCrewPills(filteredWriters, "writer", SVG_PEN)}</div>
                 </div>
               ` : ""}
             </div>
@@ -1781,13 +1786,17 @@ function renderMovieDetail(movieId) {
         </div>
       </section>
 
-      <div class="section-bar">
-        <h2>
-          <span class="marquee-text">Cast</span>
-          <span class="count-badge">${castPeople.length}</span>
-        </h2>
-        <div class="filter-controls">
-          <input type="search" class="search-input" id="credit-search" placeholder="Filter cast…" value="${esc(state.creditQuery)}" />
+      <!-- PROMINENT CAST & CREW SEARCH BAR -->
+      <div class="prominent-search-bar" style="margin-top:20px;">
+        <div class="prominent-search-input-wrap">
+          <span class="prominent-search-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </span>
+          <input type="text" class="prominent-search-input" id="credit-search" placeholder="Search cast & crew of ${esc(m.t)}…" value="${esc(state.creditQuery)}" autocomplete="off" />
+          ${q ? `<button type="button" class="prominent-search-clear" id="credit-search-clear" aria-label="Clear search">✕</button>` : `<span class="prominent-search-kbd">/</span>`}
+        </div>
+        <div class="prominent-search-meta">
+          <span class="prominent-count-pill">${q ? `${filteredCast.length} / ${totalPeople} cast` : `${totalPeople} Cast`}</span>
         </div>
       </div>
 
@@ -1796,6 +1805,7 @@ function renderMovieDetail(movieId) {
           ${filteredCast.map(({ person, billing }) => {
             const allowed = isPersonAllowedFromMovie(m, person.id, rule);
             const isCoached = coach && !coach.offTrack && coach.next?.type === "person" && coach.next.id === person.id;
+            const dpUrl = personPhotoUrl(person.photo, 260);
             return `
               <button type="button"
                 class="credit-card ${!allowed.allowed ? "blocked" : ""}"
@@ -1806,7 +1816,13 @@ function renderMovieDetail(movieId) {
                     <div class="person-monogram-circle">${esc(initials(person.name))}</div>
                     <span class="person-monogram-films">${person.movies.length} ${person.movies.length === 1 ? "film" : "films"}</span>
                   </div>
-                  ${!allowed.allowed ? `<span class="credit-blocked-tag">Blocked</span>` : ""}
+                  ${dpUrl ? `
+                    <img src="${esc(dpUrl)}" alt="${esc(person.name)}" class="person-photo-img" loading="lazy" decoding="async" onerror="this.remove();" />
+                    <div class="person-photo-badge">
+                      <span>${person.movies.length} ${person.movies.length === 1 ? "film" : "films"}</span>
+                    </div>
+                  ` : ""}
+                  ${!allowed.allowed ? `<span class="credit-blocked-tag" style="z-index:5;">Blocked</span>` : ""}
                 </div>
                 <div class="credit-name">${esc(person.name)}</div>
                 <div class="credit-sub">${billing < 2 ? "Lead Cast" : "Cast"}</div>
@@ -1822,6 +1838,11 @@ function renderMovieDetail(movieId) {
     btn.addEventListener("click", () => advanceToPerson(Number(btn.dataset.pickPerson)));
   });
   document.getElementById("coach-undo")?.addEventListener("click", () => stepBackInChain());
+  document.getElementById("credit-search-clear")?.addEventListener("click", () => {
+    state.creditQuery = "";
+    renderMovieDetail(movieId);
+    document.getElementById("credit-search")?.focus();
+  });
 
   const search = document.getElementById("credit-search");
   if (search) {
@@ -1855,6 +1876,7 @@ function renderPersonDetail(personId) {
 
   const roleSummary = Object.entries(p.roleCounts).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
   const topBackdrop = knownFor.map(x => g.movies[x.movieId].b).find(Boolean);
+  const heroDp = personPhotoUrl(p.photo, 360);
 
   const renderMovieCard = (entry) => {
     const m = g.movies[entry.movieId];
@@ -1892,57 +1914,71 @@ function renderPersonDetail(personId) {
         </div>
       ` : ""}
 
-      <section class="detail-hero scrim-dark">
-        ${topBackdrop ? `
-          <div class="detail-backdrop">
-            <img src="${esc(backdropUrl(topBackdrop))}" alt="" aria-hidden="true" onerror="this.remove();" />
-            <div class="detail-backdrop-scrim"></div>
-          </div>
-        ` : `<div class="detail-backdrop"><div class="detail-backdrop-scrim"></div></div>`}
-
-        <div class="detail-hero-inner">
-          <div class="detail-poster-wrap">
-            <div class="person-monogram" style="background:radial-gradient(circle at 50% 30%, rgba(87,171,147,0.28), #1d1610 75%);">
-              <div class="person-monogram-circle" style="width:82px;height:82px;font-size:38px;background:#241a11;color:#f4ead2;border-color:#9c8253;">
-                ${esc(initials(p.name))}
-              </div>
-              <span class="person-monogram-films" style="color:#d9c69d;">${esc(p.primaryRole)}</span>
-            </div>
-          </div>
-
-          <div class="detail-info" style="justify-content:center;">
-            <span class="slug" style="color:rgba(245,184,69,0.8);">Cast &amp; Crew · ${esc(g.name)} Cinema</span>
-            <h1 class="marquee-text detail-title">${esc(p.name)}</h1>
-            <div class="meta-pills">
-              <span class="meta-pill rating">${p.movies.length} ${p.movies.length === 1 ? "Film" : "Films"} in Catalog</span>
-              ${roleSummary.map(([role, cnt]) => `<span class="meta-pill">${esc(role)} · ${cnt}</span>`).join("")}
-            </div>
-            <p class="detail-overview" style="font-size:13px;opacity:0.75;">
-              Select any ${esc(g.name)} film below to continue building your connection chain.
-            </p>
-          </div>
+      <!-- PROMINENT STICKY SEARCH & FILTER BAR RIGHT AT THE TOP OF FILMOGRAPHY -->
+      <div class="prominent-search-bar">
+        <div class="prominent-search-input-wrap">
+          <span class="prominent-search-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </span>
+          <input type="text" class="prominent-search-input" id="film-search" placeholder="Search ${esc(p.name)}'s ${p.movies.length} ${esc(g.name)} films…" value="${esc(state.creditQuery)}" autocomplete="off" />
+          ${q ? `<button type="button" class="prominent-search-clear" id="film-search-clear" aria-label="Clear search">✕</button>` : `<span class="prominent-search-kbd">/</span>`}
         </div>
-      </section>
-
-      ${!q && knownFor.length > 0 ? `
-        <div class="section-bar"><h2><span class="marquee-text">Known For</span></h2></div>
-        <div class="credits-grid">${knownFor.map(renderMovieCard).join("")}</div>
-      ` : ""}
-
-      <div class="section-bar">
-        <h2>
-          <span class="marquee-text">Filmography</span>
-          <span class="count-badge">${allCredits.length}</span>
-        </h2>
-        <div class="filter-controls">
-          <input type="search" class="search-input" id="film-search" placeholder="Filter films…" value="${esc(state.creditQuery)}" />
-          <select class="sort-select" id="film-sort" aria-label="Sort filmography">
+        <div class="prominent-search-meta">
+          <span class="prominent-count-pill">${q ? `${allCredits.length} / ${p.movies.length}` : `${p.movies.length} Films`}</span>
+          <select class="prominent-sort-select" id="film-sort" aria-label="Sort filmography">
             <option value="popular" ${state.filmSort === "popular" ? "selected" : ""}>Most Popular</option>
             <option value="newest" ${state.filmSort === "newest" ? "selected" : ""}>Newest First</option>
             <option value="oldest" ${state.filmSort === "oldest" ? "selected" : ""}>Oldest First</option>
             <option value="az" ${state.filmSort === "az" ? "selected" : ""}>A – Z</option>
           </select>
         </div>
+      </div>
+
+      ${!q ? `
+        <section class="detail-hero scrim-dark">
+          ${topBackdrop ? `
+            <div class="detail-backdrop">
+              <img src="${esc(backdropUrl(topBackdrop))}" alt="" aria-hidden="true" onerror="this.remove();" />
+              <div class="detail-backdrop-scrim"></div>
+            </div>
+          ` : `<div class="detail-backdrop"><div class="detail-backdrop-scrim"></div></div>`}
+
+          <div class="detail-hero-inner">
+            <div class="detail-poster-wrap">
+              <div class="person-monogram" style="background:radial-gradient(circle at 50% 30%, rgba(87,171,147,0.28), #1d1610 75%);">
+                <div class="person-monogram-circle" style="width:82px;height:82px;font-size:38px;background:#241a11;color:#f4ead2;border-color:#9c8253;">
+                  ${esc(initials(p.name))}
+                </div>
+                <span class="person-monogram-films" style="color:#d9c69d;">${esc(p.primaryRole)}</span>
+              </div>
+              ${heroDp ? `<img src="${esc(heroDp)}" alt="${esc(p.name)}" class="person-photo-img" decoding="async" onerror="this.remove();" />` : ""}
+            </div>
+
+            <div class="detail-info" style="justify-content:center;">
+              <span class="slug" style="color:rgba(245,184,69,0.8);">Cast &amp; Crew · ${esc(g.name)} Cinema</span>
+              <h1 class="marquee-text detail-title">${esc(p.name)}</h1>
+              <div class="meta-pills">
+                <span class="meta-pill rating">${p.movies.length} ${p.movies.length === 1 ? "Film" : "Films"} in Catalog</span>
+                ${roleSummary.map(([role, cnt]) => `<span class="meta-pill">${esc(role)} · ${cnt}</span>`).join("")}
+              </div>
+              <p class="detail-overview" style="font-size:13px;opacity:0.75;">
+                Select any ${esc(g.name)} film below — or use the search bar above to jump straight to a movie.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        ${knownFor.length > 0 ? `
+          <div class="section-bar"><h2><span class="marquee-text">Known For</span></h2></div>
+          <div class="credits-grid">${knownFor.map(renderMovieCard).join("")}</div>
+        ` : ""}
+      ` : ""}
+
+      <div class="section-bar" ${q ? `style="margin-top:8px;"` : ""}>
+        <h2>
+          <span class="marquee-text">${q ? `Matches in ${esc(p.name)}'s Filmography` : "All Credits"}</span>
+          <span class="count-badge">${allCredits.length}</span>
+        </h2>
       </div>
 
       ${allCredits.length ? `<div class="credits-grid">${allCredits.map(renderMovieCard).join("")}</div>` : `<p style="color:var(--muted);padding:24px 0;">No films match "${esc(state.creditQuery)}".</p>`}
@@ -1953,6 +1989,11 @@ function renderPersonDetail(personId) {
     btn.addEventListener("click", () => advanceToMovie(Number(btn.dataset.pickMovie)));
   });
   document.getElementById("coach-undo")?.addEventListener("click", () => stepBackInChain());
+  document.getElementById("film-search-clear")?.addEventListener("click", () => {
+    state.creditQuery = "";
+    renderPersonDetail(personId);
+    document.getElementById("film-search")?.focus();
+  });
 
   const search = document.getElementById("film-search");
   if (search) {
@@ -2563,6 +2604,15 @@ document.addEventListener("click", e => {
 });
 
 document.addEventListener("keydown", e => {
+  if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+    const searchEl = document.getElementById("film-search") || document.getElementById("credit-search");
+    if (searchEl) {
+      e.preventDefault();
+      searchEl.focus();
+      searchEl.select();
+    }
+    return;
+  }
   if (e.key === "Escape") {
     closeModal();
     if (state.dropdownOpen) {

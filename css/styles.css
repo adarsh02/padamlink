@@ -2541,3 +2541,177 @@ html:not([data-theme="light"]) .giveup-btn { color: #f49c86; }
 .standings-table tr.selected-row {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
+
+
+/* ==========================================================================
+   Prominent Sticky Search & Filter Bar + Cast/Crew Real Portraits (DP)
+   ========================================================================== */
+.prominent-search-bar {
+  position: sticky;
+  top: calc(var(--header-height) + 64px);
+  z-index: 20;
+  margin-bottom: 18px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 2px solid var(--ticket-edge);
+  background: var(--ticket-paper);
+  color: var(--ticket-ink);
+  box-shadow: 0 4px 0 var(--slab-shadow-soft), 0 10px 24px rgba(0, 0, 0, 0.14);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.app-main.has-mp-banner .prominent-search-bar {
+  top: calc(var(--header-height) + 124px);
+}
+@media (max-width: 720px) {
+  .prominent-search-bar {
+    position: static;
+  }
+}
+
+.prominent-search-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  align-items: center;
+}
+
+.prominent-search-icon {
+  position: absolute;
+  left: 14px;
+  color: var(--ticket-muted);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+
+.prominent-search-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 78px 10px 42px;
+  border-radius: 10px;
+  border: 2px solid var(--ticket-rim);
+  background: var(--ticket-paper-2);
+  color: var(--ticket-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.prominent-search-input::placeholder {
+  color: var(--ticket-muted);
+  font-weight: 500;
+}
+.prominent-search-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.prominent-search-clear {
+  position: absolute;
+  right: 10px;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ticket-ink) 12%, transparent);
+  color: var(--ticket-ink);
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.prominent-search-clear:hover {
+  background: color-mix(in srgb, var(--ticket-ink) 22%, transparent);
+}
+
+.prominent-search-kbd {
+  position: absolute;
+  right: 12px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--ticket-rim);
+  background: var(--ticket-paper);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ticket-muted);
+  pointer-events: none;
+}
+
+.prominent-search-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.prominent-count-pill {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--ticket-paper-2);
+  border: 1.5px solid var(--ticket-rim);
+  color: var(--ticket-ink);
+  white-space: nowrap;
+}
+
+.prominent-sort-select {
+  min-height: 46px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--ticket-rim);
+  background: var(--ticket-paper-2);
+  color: var(--ticket-ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.prominent-sort-select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* Real Cast & Crew Portrait Photos (DP) */
+.person-photo-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  z-index: 2;
+}
+
+.person-photo-badge {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  padding: 18px 8px 6px;
+  background: linear-gradient(to top, rgba(20, 16, 12, 0.88) 0%, rgba(20, 16, 12, 0.25) 60%, transparent 100%);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(253, 248, 234, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.crew-dp-mini {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center 20%;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  margin-left: -4px;
+  flex-shrink: 0;
+}
