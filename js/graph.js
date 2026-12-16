@@ -63,7 +63,7 @@ export function formatShortDate(dateStr) {
   return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
 }
 
-const DATA_VERSION = "4";
+const DATA_VERSION = "5";
 
 export async function loadGraph(lang) {
   if (graphCache[lang]) return graphCache[lang];
