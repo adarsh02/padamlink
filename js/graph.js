@@ -63,7 +63,7 @@ export function formatShortDate(dateStr) {
   return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
 }
 
-const DATA_VERSION = "3";
+const DATA_VERSION = "4";
 
 export async function loadGraph(lang) {
   if (graphCache[lang]) return graphCache[lang];
@@ -117,20 +117,20 @@ export async function loadGraph(lang) {
     p.primaryRole = entries[0] && entries[0][1] > 0 ? entries[0][0] : "Actor";
   }
 
-  // Sweet-spot recognizable endpoint pool (past IMDb & TMDB thresholds, not obscure)
+  // Recognizable endpoint pool (rating-free! >= 1,000 IMDb votes + TMDB check)
   const endpointPool = Array.isArray(raw.endpointPool) && raw.endpointPool.length >= 40
     ? raw.endpointPool
-    : movies.filter(m => m.p && m.v >= 1500 && m.r >= 6.2 && m.c.length >= 4).map(m => m.id);
+    : movies.filter(m => m.p && m.v >= 1000 && (m.tc || 0) >= 8 && m.c.length >= 4).map(m => m.id);
 
-  // Extended deep-cut pool (still recognizable, >= 1,000 IMDb votes + poster — avoids ultra-niche titles!)
+  // Extended wildcard pool (>= 600 IMDb votes + TMDB check, rating-free)
   const deepPool = movies
-    .filter(m => m.p && m.v >= 1000 && m.r >= 6.0 && m.y > 1960 && m.c.length >= 3)
+    .filter(m => m.p && m.v >= 600 && (m.tc || 0) >= 8 && m.y > 1960 && m.c.length >= 3)
     .map(m => m.id);
 
-  // Mainstream Sprint Pool (well-known household hits only — fast & super recognizable for Race to 3/5/10!)
-  const sprintMinVotes = raw.lang === "ta" ? 4500 : 3200;
+  // Mainstream Sprint Pool (>= 2,000 votes Tamil / >= 1,800 votes Telugu, TMDB >= 10, rating-free!)
+  const sprintMinVotes = raw.lang === "ta" ? 2000 : 1800;
   const sprintPool = movies
-    .filter(m => m.p && m.v >= sprintMinVotes && (m.tc || 0) >= 15 && m.r >= 6.4 && m.y >= 1985 && m.c.length >= 5)
+    .filter(m => m.p && m.v >= sprintMinVotes && (m.tc || 0) >= 10 && m.y >= 1980 && m.c.length >= 4)
     .map(m => m.id);
 
   const graph = {
