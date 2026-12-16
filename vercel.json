@@ -2,7 +2,7 @@
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/((?!data/|css/|js/|assets/|favicon\\.svg).*)",
+      "source": "/((?!api/|data/|css/|js/|assets/|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ],

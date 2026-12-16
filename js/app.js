@@ -12,8 +12,12 @@ import {
 } from "./graph.js";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
-  getPuzzleRecord, savePuzzleRecord, getLanguageStats
+  getPuzzleRecord, savePuzzleRecord, getLanguageStats,
+  getOrCreatePlayerProfile, updatePlayerName, rerollRandomUsername
 } from "./storage.js";
+import {
+  submitDailyScore, fetchDailyLeaderboard, fetchTopStreaks
+} from "./leaderboard.js";
 import {
   MultiplayerClient, getSavedPlayerName, setSavedPlayerName
 } from "./multiplayer.js";
@@ -37,6 +41,8 @@ const state = {
   isCountingDown: false,
   peekedDates: new Set(),
   archiveTab: "daily",
+  lbTab: "daily",      // "daily" | "hard" | "streaks"
+  lbDate: null,
   creditQuery: "",
   filmSort: "popular",
   dropdownOpen: false,
@@ -104,6 +110,8 @@ function renderHeader() {
   const theme = getTheme();
   const lang = state.lang;
   const inLobby = !!state.mpRoom;
+  const profile = getOrCreatePlayerProfile();
+  const stats = lang ? getLanguageStats(lang) : null;
 
   header.innerHTML = `
     <div class="header-inner">
@@ -130,7 +138,7 @@ function renderHeader() {
               </button>
               <button class="dropdown-link" data-nav="lobby">
                 <strong>Play with Friends <span class="sticker" style="font-size:9px;padding:1px 5px;transform:none;">Live</span></strong>
-                <span>2+ player lobby with live progress &amp; points</span>
+                <span>2+ player lobby &amp; First to 3/5/10 Sprint</span>
               </button>
               <button class="dropdown-link" data-nav="freeplay">
                 <strong>Free Play</strong>
@@ -145,14 +153,20 @@ function renderHeader() {
           <button type="button" class="nav-item ${state.view === "lobby" ? "active" : ""}" data-nav="lobby">
             Multiplayer ${inLobby ? `<span class="live-dot" title="In live lobby"></span>` : ""}
           </button>
+          <button type="button" class="nav-item ${state.view === "leaderboard" ? "active" : ""}" data-nav="leaderboard">Leaderboard</button>
           <button type="button" class="nav-item ${state.view === "archive" ? "active" : ""}" data-nav="archive">Archive</button>
           <button type="button" class="nav-item" data-nav="stats">Stats</button>
-          <button type="button" class="nav-item" data-nav="howto">How to Play</button>
         </nav>` : ""}
       </div>
 
       <div class="header-right">
-        ${lang ? `
+        ${lang && stats ? `
+        <button type="button" class="streak-pill" id="header-streak-btn" title="${stats.streak > 0 ? `${stats.streak}-day daily streak! Click for stats.` : "Play today's puzzle to start a streak!"}">
+          <span>🔥</span><span>${stats.streak}</span>
+        </button>
+        <button type="button" class="player-name-chip" id="header-profile-btn" title="Playing as ${esc(profile.name)} — click to edit name">
+          ${SVG_USER}<span>${esc(profile.name)}</span>
+        </button>
         <div class="lang-pill" role="group" aria-label="Choose cinema language">
           <button type="button" class="lang-pill-btn ${lang === "ta" ? "active" : ""}" data-switch-lang="ta">Tamil</button>
           <button type="button" class="lang-pill-btn ${lang === "te" ? "active" : ""}" data-switch-lang="te">Telugu</button>
@@ -181,6 +195,9 @@ function renderHeader() {
     e.preventDefault();
     if (state.lang) goHome();
   });
+
+  document.getElementById("header-streak-btn")?.addEventListener("click", () => openStatsModal());
+  document.getElementById("header-profile-btn")?.addEventListener("click", () => openProfileModal());
 
   document.getElementById("sound-toggle-btn")?.addEventListener("click", () => {
     const muted = toggleSoundMute();
@@ -234,10 +251,12 @@ function renderMobileDrawer() {
         <button data-mnav="daily">Today's Puzzle</button>
         <button data-mnav="hard">Hard Mode <span class="sticker sticker-red" style="font-size:9px;transform:none;">Beta</span></button>
         <button data-mnav="lobby">Multiplayer Lobby <span class="sticker" style="font-size:9px;transform:none;">Live</span></button>
+        <button data-mnav="leaderboard">Daily Leaderboard</button>
         <button data-mnav="archive">Back Catalogue (Archive)</button>
         <button data-mnav="freeplay">Free Play &amp; Custom Pair</button>
         <button data-mnav="tutorial">Guided Tutorial</button>
-        <button data-mnav="stats">Your Stats</button>
+        <button data-mnav="stats">Your Stats &amp; Streak</button>
+        <button data-mnav="profile">Edit Player Name</button>
         <button data-mnav="howto">How to Play</button>
       </div>
       <hr class="perf" />
@@ -266,10 +285,12 @@ function handleNav(dest) {
   if (dest === "daily") return openDailyEntry(getTodayDateStr(), false);
   if (dest === "hard") return openDailyEntry(getTodayDateStr(), true);
   if (dest === "lobby") return openLobbyView();
+  if (dest === "leaderboard") return openLeaderboardView();
   if (dest === "archive") return openArchive();
   if (dest === "tutorial") return startTutorial();
   if (dest === "freeplay") return openFreePlayModal();
   if (dest === "stats") return openStatsModal();
+  if (dest === "profile") return openProfileModal();
   if (dest === "howto") return openHowToPlayModal();
 }
 
@@ -438,6 +459,8 @@ function goHome() {
   const targetMovie = g.movies[daily.targetId];
   const schedule = getWeekSchedule(g);
   const demo = getTutorialPuzzle(g);
+  const profile = getOrCreatePlayerProfile();
+  const stats = getLanguageStats(g.lang);
 
   const app = document.getElementById("app");
   app.innerHTML = `
@@ -461,7 +484,9 @@ function goHome() {
             <span style="opacity:0.35;">·</span>
             <button type="button" class="hero-text-link" id="hero-freeplay-link">Free Play</button>
             <span style="opacity:0.35;">·</span>
-            <span class="mono" style="font-size:12px;color:var(--muted);">${g.movies.length.toLocaleString()} ${esc(g.name)} films</span>
+            <button type="button" class="hero-text-link" id="hero-lb-link">Leaderboard</button>
+            <span style="opacity:0.35;">·</span>
+            <button type="button" class="hero-text-link" id="hero-name-link" style="font-size:12px;">Playing as <strong>${esc(profile.name)}</strong> (Change)</button>
           </div>
         </div>
 
@@ -502,7 +527,11 @@ function goHome() {
 
             ${dailyRec && dailyRec.won ? `
               <div style="text-align:center;margin-bottom:10px;font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--reel);">
-                ✓ Solved in ${dailyRec.links} links · ${formatTime(dailyRec.timeMs)}
+                ✓ Solved in ${dailyRec.links} links · ${formatTime(dailyRec.timeMs)} ${stats.streak > 0 ? `· 🔥 ${stats.streak}-day streak` : ""}
+              </div>
+            ` : stats.streak > 0 ? `
+              <div style="text-align:center;margin-bottom:10px;font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--ticket-accent);">
+                🔥 ${stats.streak}-day streak · Play today to keep it alive!
               </div>
             ` : ""}
 
@@ -692,6 +721,8 @@ function goHome() {
   document.getElementById("home-hard-btn")?.addEventListener("click", () => openDailyEntry(todayStr, true));
   document.getElementById("home-lobby-btn")?.addEventListener("click", () => openLobbyView());
   document.getElementById("hero-freeplay-link")?.addEventListener("click", () => openFreePlayModal());
+  document.getElementById("hero-lb-link")?.addEventListener("click", () => openLeaderboardView());
+  document.getElementById("hero-name-link")?.addEventListener("click", () => openProfileModal());
   document.getElementById("home-browse-archive")?.addEventListener("click", () => openArchive());
   document.getElementById("home-play-tutorial")?.addEventListener("click", () => startTutorial());
   document.getElementById("home-switch-cinema")?.addEventListener("click", () => switchLanguage(g.lang === "ta" ? "te" : "ta"));
@@ -1876,6 +1907,25 @@ function finishSession(won, gaveUp, outOfLinks) {
       targetTitle: state.graph.movies[s.puzzle.targetId].t,
       isHard: !!s.puzzle.isHard
     });
+
+    // Submit Daily & Hard Mode wins to the persisted Daily Leaderboard!
+    if (won && s.puzzle.date) {
+      renderHeader(); // Immediately update 🔥 streak pill in header!
+      submitDailyScore({
+        lang: state.graph.lang,
+        date: s.puzzle.date,
+        mode: s.puzzle.isHard ? "hard" : "daily",
+        links,
+        timeMs: s.elapsedMs,
+        optimal: s.puzzle.optimalLinks
+      }).then(lbRes => {
+        s.lbSubmission = lbRes;
+        const badgeEl = document.getElementById("res-lb-rank-line");
+        if (badgeEl && lbRes && lbRes.rank) {
+          badgeEl.innerHTML = `🏆 Ranked <strong>#${lbRes.rank}</strong> of ${lbRes.totalPlayers} on ${s.puzzle.date === getTodayDateStr() ? "Today's" : formatShortDate(s.puzzle.date)} ${s.puzzle.isHard ? "Hard Mode" : "Daily"} Leaderboard!`;
+        }
+      }).catch(() => {});
+    }
   }
 
   if (s.puzzle.isMultiplayer && state.mp) {
@@ -2739,6 +2789,14 @@ function openResultModal(activeTab = "yours") {
     <hr class="perf" />
 
     <div style="display:flex;flex-direction:column;gap:9px;">
+      ${s.won && p.date && !p.isTutorial ? `
+        <div id="res-lb-rank-line" class="text-center mono" style="font-size:12px;color:var(--reel);font-weight:700;">
+          ${s.lbSubmission?.rank
+            ? `🏆 Ranked <strong>#${s.lbSubmission.rank}</strong> of ${s.lbSubmission.totalPlayers} on Today's Leaderboard!`
+            : `Posting score as ${esc(getOrCreatePlayerProfile().name)}…`}
+        </div>
+        <button type="button" class="btn-paper w-full" style="padding:11px;font-size:18px;" id="res-view-lb-btn">View Daily Leaderboard</button>
+      ` : ""}
       ${s.won && !p.isTutorial ? `
         <button type="button" class="btn-marquee w-full" style="padding:12px;font-size:20px;" id="res-share-btn">Share Result</button>
       ` : ""}
@@ -2748,6 +2806,13 @@ function openResultModal(activeTab = "yours") {
       </div>
     </div>
   `);
+
+  document.getElementById("res-view-lb-btn")?.addEventListener("click", () => {
+    closeModal();
+    state.lbTab = p.isHard ? "hard" : "daily";
+    state.lbDate = p.date || getTodayDateStr();
+    openLeaderboardView();
+  });
 
   document.getElementById("res-tab-yours")?.addEventListener("click", () => openResultModal("yours"));
   document.getElementById("res-tab-opt")?.addEventListener("click", () => openResultModal("optimal"));
@@ -2897,27 +2962,295 @@ function openFreePlayModal() {
   });
 }
 
+// ============================================================================
+// Persistent Daily Leaderboard & Top Streaks View + Player Profile Modal
+// ============================================================================
+async function openLeaderboardView() {
+  cancelCountdown();
+  stopTimer();
+  state.session = null;
+  state.activePuzzle = null;
+  state.view = "leaderboard";
+  updateGameBanner();
+  renderHeader();
+
+  const g = state.graph;
+  const todayStr = getTodayDateStr();
+  if (!state.lbDate) state.lbDate = todayStr;
+  const activeTab = state.lbTab || "daily";
+  const profile = getOrCreatePlayerProfile();
+  const stats = getLanguageStats(g.lang);
+
+  // Build last 14 dates for the date dropdown
+  const dateOptions = [];
+  const base = new Date(todayStr + "T12:00:00");
+  for (let i = 0; i < 14; i++) {
+    const d = new Date(base);
+    d.setDate(base.getDate() - i);
+    const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    dateOptions.push({ ds, label: i === 0 ? `Today (${formatShortDate(ds)})` : formatShortDate(ds) });
+  }
+
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    <div class="archive-container">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:14px;margin-bottom:20px;">
+        <div>
+          <span class="slug">${esc(g.name)} Cinema · Daily Standings</span>
+          <h1 class="marquee-text" style="font-size:clamp(38px,6vw,56px);margin:6px 0 0;">Leaderboard</h1>
+        </div>
+        <div class="pill-tabs" role="tablist">
+          <button type="button" class="pill-tab ${activeTab === "daily" ? "active" : ""}" data-lbtab="daily">Daily</button>
+          <button type="button" class="pill-tab ${activeTab === "hard" ? "active" : ""}" data-lbtab="hard">Hard Mode</button>
+          <button type="button" class="pill-tab ${activeTab === "streaks" ? "active" : ""}" data-lbtab="streaks">🔥 Streaks</button>
+        </div>
+      </div>
+
+      <div class="ticket ticket-punched" style="padding:20px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${activeTab !== "streaks" ? `
+              <select class="sort-select" id="lb-date-sel" aria-label="Select puzzle date">
+                ${dateOptions.map(o => `<option value="${o.ds}" ${o.ds === state.lbDate ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
+              </select>
+            ` : `<span class="slug-ink">Top Active Daily Streaks · ${esc(g.name)}</span>`}
+            <span id="lb-status-pill" class="mono" style="font-size:11px;color:var(--ticket-muted);">Loading standings…</span>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="schedule-link" id="lb-edit-name" style="font-size:12px;">
+              Playing as <strong>${esc(profile.name)}</strong> (Edit)
+            </button>
+            ${activeTab !== "streaks" ? `
+              <button type="button" class="schedule-play-pill" id="lb-play-this">Play This Puzzle</button>
+            ` : ""}
+          </div>
+        </div>
+
+        <div id="lb-table-area" style="min-height:180px;display:flex;align-items:center;justify-content:center;color:var(--ticket-muted);font-size:13px;">
+          Loading leaderboard…
+        </div>
+
+        <hr class="perf" style="margin:18px 0 12px;" />
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--ticket-muted);">
+          <span>Your current ${esc(g.name)} streak: <strong style="color:var(--ticket-ink);">🔥 ${stats.streak} ${stats.streak === 1 ? "day" : "days"}</strong> (Best: ${stats.bestStreak})</span>
+          <span class="mono" style="font-size:11px;">Ranked by fewest links, then fastest time</span>
+        </div>
+      </div>
+    </div>
+  `;
+
+  app.querySelectorAll("[data-lbtab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.lbTab = btn.dataset.lbtab;
+      openLeaderboardView();
+    });
+  });
+  document.getElementById("lb-date-sel")?.addEventListener("change", e => {
+    state.lbDate = e.target.value;
+    openLeaderboardView();
+  });
+  document.getElementById("lb-edit-name")?.addEventListener("click", () => openProfileModal(() => openLeaderboardView()));
+  document.getElementById("lb-play-this")?.addEventListener("click", () => {
+    openDailyEntry(state.lbDate, activeTab === "hard");
+  });
+
+  // Fetch standings
+  const area = document.getElementById("lb-table-area");
+  const statusEl = document.getElementById("lb-status-pill");
+
+  if (activeTab === "streaks") {
+    const res = await fetchTopStreaks(g.lang);
+    if (state.view !== "leaderboard") return;
+    if (statusEl) {
+      statusEl.innerHTML = res.storageMode === "global"
+        ? `<span class="live-dot" style="margin-right:4px;"></span>Global Persistent Board`
+        : `Active Board`;
+    }
+    const entries = res.entries || [];
+    if (!entries.length) {
+      area.innerHTML = `<div class="text-center" style="padding:26px 8px;">No active streaks recorded yet. Solve today's ${esc(g.name)} puzzle to claim #1!</div>`;
+      return;
+    }
+    area.style.display = "block";
+    area.innerHTML = `
+      <table class="standings-table">
+        <thead>
+          <tr><th>#</th><th>Player</th><th>Active Streak</th><th>Best Streak</th></tr>
+        </thead>
+        <tbody>
+          ${entries.map((e, i) => {
+            const isMe = e.playerId === profile.id;
+            const rankCls = i === 0 ? "lb-rank-1" : i === 1 ? "lb-rank-2" : i === 2 ? "lb-rank-3" : "";
+            return `
+              <tr class="${isMe ? "selected-row" : ""}">
+                <td><span class="lb-rank-badge ${rankCls}">${i + 1}</span></td>
+                <td><strong>${esc(e.name)}</strong>${isMe ? ` <span class="mono" style="font-size:10px;opacity:0.7;">(You)</span>` : ""}</td>
+                <td class="mono" style="font-weight:700;color:var(--ticket-accent);">🔥 ${e.streak} ${e.streak === 1 ? "day" : "days"}</td>
+                <td class="mono">${e.bestStreak || e.streak} days</td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    `;
+    return;
+  }
+
+  const puzzle = getDailyPuzzle(g, state.lbDate, activeTab === "hard");
+  const res = await fetchDailyLeaderboard({ lang: g.lang, date: state.lbDate, mode: activeTab });
+  if (state.view !== "leaderboard") return;
+  if (statusEl) {
+    statusEl.innerHTML = res.storageMode === "global"
+      ? `<span class="live-dot" style="margin-right:4px;"></span>Global Board · ${res.totalPlayers} ${res.totalPlayers === 1 ? "player" : "players"}`
+      : `${res.totalPlayers} ${res.totalPlayers === 1 ? "player" : "players"}`;
+  }
+  const entries = res.entries || [];
+  if (!entries.length) {
+    area.innerHTML = `
+      <div class="text-center" style="padding:28px 12px;">
+        <div class="marquee-text" style="font-size:26px;color:var(--ticket-ink);margin-bottom:6px;">No scores posted yet for ${esc(formatShortDate(state.lbDate))}</div>
+        <p style="margin:0 0 14px;font-size:13px;color:var(--ticket-muted);">Be the first to solve <strong>${esc(puzzle.title)}</strong> and take #1!</p>
+        <button type="button" class="btn-marquee" style="padding:10px 22px;font-size:18px;" id="lb-empty-play">Play Now</button>
+      </div>
+    `;
+    document.getElementById("lb-empty-play")?.addEventListener("click", () => openDailyEntry(state.lbDate, activeTab === "hard"));
+    return;
+  }
+
+  area.style.display = "block";
+  area.innerHTML = `
+    <div style="margin-bottom:10px;font-size:12px;color:var(--ticket-muted);">
+      Puzzle: <strong style="color:var(--ticket-ink);">${esc(puzzle.title)}</strong> · Optimal: <strong class="mono">${puzzle.optimalLinks} links</strong>
+    </div>
+    <table class="standings-table">
+      <thead>
+        <tr><th>#</th><th>Player</th><th>Links</th><th>Time</th><th>Streak</th></tr>
+      </thead>
+      <tbody>
+        ${entries.map((e, i) => {
+          const isMe = e.playerId === profile.id;
+          const rankCls = i === 0 ? "lb-rank-1" : i === 1 ? "lb-rank-2" : i === 2 ? "lb-rank-3" : "";
+          const isOpt = puzzle.optimalLinks && e.links <= puzzle.optimalLinks;
+          return `
+            <tr class="${isMe ? "selected-row" : ""}">
+              <td><span class="lb-rank-badge ${rankCls}">${i + 1}</span></td>
+              <td><strong>${esc(e.name)}</strong>${isMe ? ` <span class="mono" style="font-size:10px;opacity:0.7;">(You)</span>` : ""}</td>
+              <td class="mono" style="font-weight:700;">${e.links}${isOpt ? ` <span style="color:var(--reel);font-size:11px;" title="Optimal route!">★</span>` : ""}</td>
+              <td class="mono">${formatTime(e.timeMs)}</td>
+              <td class="mono" style="font-size:12px;">${e.streak ? `🔥 ${e.streak}` : "—"}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+function openProfileModal(onSaved = null) {
+  const profile = getOrCreatePlayerProfile();
+  showModal(`
+    <span class="slug-ink">Player Identity</span>
+    <h2 class="marquee-text" style="font-size:34px;margin:4px 0 8px;">Your PadamLink Name</h2>
+    <p style="font-size:13px;color:var(--ticket-muted);margin:0 0 14px;line-height:1.5;">
+      Shown on the Daily Leaderboard and in Multiplayer lobbies. Leave a custom name or roll a random cinema handle!
+    </p>
+    <div style="display:flex;gap:8px;margin-bottom:14px;">
+      <input type="text" id="profile-name-in" class="search-input" style="flex:1;min-width:0;" maxlength="22" value="${esc(profile.name)}" placeholder="Enter display name…" />
+      <button type="button" class="btn-paper" style="padding:9px 12px;font-size:15px;flex-shrink:0;" id="profile-roll-btn" title="Generate random cinema username">🎲 Random</button>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button type="button" class="btn-ticket" style="padding:10px 14px;font-size:16px;" id="profile-cancel">Cancel</button>
+      <button type="button" class="btn-marquee" style="padding:10px 22px;font-size:17px;" id="profile-save">Save Name</button>
+    </div>
+  `);
+
+  const inp = document.getElementById("profile-name-in");
+  document.getElementById("profile-roll-btn")?.addEventListener("click", () => {
+    const rolled = rerollRandomUsername();
+    if (inp) inp.value = rolled;
+  });
+  document.getElementById("profile-cancel")?.addEventListener("click", closeModal);
+  document.getElementById("profile-save")?.addEventListener("click", async () => {
+    const saved = updatePlayerName(inp?.value || "");
+    closeModal();
+    renderHeader();
+    showToast(`Playing as ${saved}`);
+    // If the player already solved today's Daily or Hard puzzle, update their display name on today's board
+    if (state.graph) {
+      const today = getTodayDateStr();
+      const syncTasks = [];
+      for (const mode of ["daily", "hard"]) {
+        const key = mode === "hard" ? `daily:${today}:hard` : `daily:${today}`;
+        const rec = getPuzzleRecord(state.graph.lang, key);
+        if (rec && rec.won) {
+          syncTasks.push(submitDailyScore({
+            lang: state.graph.lang,
+            date: today,
+            mode,
+            links: rec.links,
+            timeMs: rec.timeMs,
+            optimal: rec.optimalLinks || 0
+          }).catch(() => {}));
+        }
+      }
+      if (syncTasks.length) await Promise.all(syncTasks);
+    }
+    if (onSaved) onSaved();
+    else if (state.view === "home") goHome();
+  });
+}
+
 function openStatsModal() {
   const g = state.graph;
   const st = getLanguageStats(g.lang);
+  const profile = getOrCreatePlayerProfile();
+
+  // Build last 14 days streak calendar
+  const todayStr = getTodayDateStr();
+  const base = new Date(todayStr + "T12:00:00");
+  const wonSet = new Set(st.dailyWonDates || []);
+  const cal14 = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(base);
+    d.setDate(base.getDate() - i);
+    const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    cal14.push({ ds, day: d.getDate(), won: wonSet.has(ds), isToday: i === 0 });
+  }
 
   showModal(`
-    <span class="slug-ink">${esc(g.name)} Cinema Statistics</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-right:34px;">
+      <span class="slug-ink">${esc(g.name)} Cinema Statistics</span>
+      <button type="button" class="schedule-link" id="stats-edit-name" style="font-size:11px;">${esc(profile.name)} (Edit)</button>
+    </div>
     <h2 class="marquee-text" style="font-size:36px;margin:4px 0 8px;">Your Box Office Record</h2>
 
     <div class="receipt-stats-grid">
-      <div class="receipt-stat-box"><small>Played</small><strong>${st.played}</strong></div>
+      <div class="receipt-stat-box"><small>Current Streak</small><strong style="color:var(--ticket-accent);">🔥 ${st.streak}</strong></div>
+      <div class="receipt-stat-box"><small>Best Streak</small><strong>${st.bestStreak}</strong></div>
       <div class="receipt-stat-box"><small>Win Rate</small><strong>${st.winRate}%</strong></div>
-      <div class="receipt-stat-box"><small>Daily Streak</small><strong style="color:var(--ticket-accent);">${st.streak}</strong></div>
+      <div class="receipt-stat-box"><small>Played</small><strong>${st.played}</strong></div>
       <div class="receipt-stat-box"><small>Avg Links</small><strong>${st.avgLinks}</strong></div>
-      <div class="receipt-stat-box"><small>Optimal Wins</small><strong>${st.optimalCount}</strong></div>
       <div class="receipt-stat-box"><small>Fastest</small><strong style="font-size:19px;">${st.fastestMs !== null ? formatTime(st.fastestMs) : "—"}</strong></div>
     </div>
 
+    <div style="margin-top:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;">
+        <span class="slug-ink">Last 14 Days · Daily Habit</span>
+        <span class="mono" style="font-size:10px;color:var(--ticket-muted);">${st.playedToday ? "✓ Played today" : "Play today to extend streak!"}</span>
+      </div>
+      <div class="streak-strip-14">
+        ${cal14.map(c => `<div class="streak-day-cell ${c.won ? "won" : ""} ${c.isToday ? "today" : ""}" title="${c.ds}${c.won ? " · Solved!" : ""}">${c.day}</div>`).join("")}
+      </div>
+    </div>
+
     <hr class="perf" />
-    <span class="slug-ink">Recent Runs</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span class="slug-ink">Recent Runs</span>
+      <button type="button" class="schedule-link" id="stats-open-lb" style="font-size:12px;">Open Leaderboard →</button>
+    </div>
     ${st.history.length ? `
-      <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;max-height:210px;overflow-y:auto;">
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;">
         ${st.history.map(h => `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:7px;background:var(--ticket-paper-2);border:1px solid var(--ticket-rim);font-size:12px;">
             <div style="min-width:0;">
@@ -2932,6 +3265,9 @@ function openStatsModal() {
       </div>
     ` : `<p style="font-size:13px;color:var(--ticket-muted);margin:10px 0 0;">No games played in ${esc(g.name)} yet. Try Today's Puzzle!</p>`}
   `);
+
+  document.getElementById("stats-edit-name")?.addEventListener("click", () => openProfileModal(() => openStatsModal()));
+  document.getElementById("stats-open-lb")?.addEventListener("click", () => { closeModal(); openLeaderboardView(); });
 }
 
 function openHowToPlayModal() {
