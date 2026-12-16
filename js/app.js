@@ -5,7 +5,7 @@ import {
   SVG_TROPHY, SVG_SHUFFLE, SVG_FLAG
 } from "./svg.js";
 import {
-  loadGraph, posterUrl, backdropUrl, personPhotoUrl, getTodayDateStr, formatShortDate,
+  loadGraph, posterUrl, backdropUrl, personPhotoUrl, personPhotoFallbackUrl, getTodayDateStr, formatShortDate,
   getDailyPuzzle, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat, generateSprintDeck
@@ -1961,13 +1961,14 @@ function renderMovieDetail(movieId) {
   const renderCrewPills = (list, roleClass, icon) => list.map(p => {
     const allowed = isPersonAllowedFromMovie(m, p.id, rule);
     const isCoached = coach && !coach.offTrack && coach.next?.type === "person" && coach.next.id === p.id;
-    const dp = personPhotoUrl(p.photo, 96);
+    const dp = personPhotoUrl(p.photo, 72, true);
+    const dpFb = personPhotoFallbackUrl(p.photo, 120);
     return `
       <button type="button"
         class="crew-pill ${roleClass} ${!allowed.allowed ? "blocked" : ""} ${isCoached ? "coached-pulse" : ""}"
         data-pick-person="${p.id}"
         ${!allowed.allowed ? `title="${esc(allowed.reason)}"` : ""}>
-        ${dp ? `<img src="${esc(dp)}" alt="" class="crew-dp-mini" loading="lazy" onerror="this.remove();" />` : icon}
+        ${dp ? `<img src="${esc(dp)}" data-fb="${esc(dpFb)}" alt="" class="crew-dp-mini" loading="lazy" referrerpolicy="no-referrer" onerror="if(!this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fb;}else{this.remove();}" />` : icon}
         <span>${esc(p.name)}</span>
         <span class="mono" style="font-size:10px;opacity:0.65;">(${p.movies.length})</span>
       </button>
@@ -2057,7 +2058,8 @@ function renderMovieDetail(movieId) {
           ${filteredCast.map(({ person, billing }) => {
             const allowed = isPersonAllowedFromMovie(m, person.id, rule);
             const isCoached = coach && !coach.offTrack && coach.next?.type === "person" && coach.next.id === person.id;
-            const dpUrl = personPhotoUrl(person.photo, 260);
+            const dpUrl = personPhotoUrl(person.photo, 240, false);
+            const dpFb = personPhotoFallbackUrl(person.photo, 250);
             return `
               <button type="button"
                 class="credit-card ${!allowed.allowed ? "blocked" : ""}"
@@ -2069,7 +2071,7 @@ function renderMovieDetail(movieId) {
                     <span class="person-monogram-films">${person.movies.length} ${person.movies.length === 1 ? "film" : "films"}</span>
                   </div>
                   ${dpUrl ? `
-                    <img src="${esc(dpUrl)}" alt="${esc(person.name)}" class="person-photo-img" loading="lazy" decoding="async" onerror="this.remove();" />
+                    <img src="${esc(dpUrl)}" data-fb="${esc(dpFb)}" alt="${esc(person.name)}" class="person-photo-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fb;}else{this.remove();}" />
                     <div class="person-photo-badge">
                       <span>${person.movies.length} ${person.movies.length === 1 ? "film" : "films"}</span>
                     </div>
@@ -2128,7 +2130,8 @@ function renderPersonDetail(personId) {
 
   const roleSummary = Object.entries(p.roleCounts).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
   const topBackdrop = knownFor.map(x => g.movies[x.movieId].b).find(Boolean);
-  const heroDp = personPhotoUrl(p.photo, 360);
+  const heroDp = personPhotoUrl(p.photo, 320, false);
+  const heroDpFb = personPhotoFallbackUrl(p.photo, 330);
 
   const renderMovieCard = (entry) => {
     const m = g.movies[entry.movieId];
@@ -2203,7 +2206,7 @@ function renderPersonDetail(personId) {
                 </div>
                 <span class="person-monogram-films" style="color:#d9c69d;">${esc(p.primaryRole)}</span>
               </div>
-              ${heroDp ? `<img src="${esc(heroDp)}" alt="${esc(p.name)}" class="person-photo-img" decoding="async" onerror="this.remove();" />` : ""}
+              ${heroDp ? `<img src="${esc(heroDp)}" data-fb="${esc(heroDpFb)}" alt="${esc(p.name)}" class="person-photo-img" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fb;}else{this.remove();}" />` : ""}
             </div>
 
             <div class="detail-info" style="justify-content:center;">

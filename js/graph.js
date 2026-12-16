@@ -13,9 +13,16 @@ export function backdropUrl(path) {
   return `${TMDB_IMG}/w780${path}`;
 }
 
-export function personPhotoUrl(filename, width = 260) {
+export function personPhotoFallbackUrl(filename, width = 250) {
   if (!filename) return "";
   return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(filename)}?width=${width}`;
+}
+
+export function personPhotoUrl(filename, width = 260, square = false) {
+  if (!filename) return "";
+  const wiki = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(filename)}?width=330`;
+  const h = square ? width : Math.round(width * 1.5);
+  return `https://wsrv.nl/?url=${encodeURIComponent(wiki)}&w=${width}&h=${h}&fit=cover&a=attention&output=webp`;
 }
 
 function hashString(str) {
@@ -56,9 +63,11 @@ export function formatShortDate(dateStr) {
   return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
 }
 
+const DATA_VERSION = "3";
+
 export async function loadGraph(lang) {
   if (graphCache[lang]) return graphCache[lang];
-  const file = lang === "ta" ? "data/tamil.json" : "data/telugu.json";
+  const file = lang === "ta" ? `data/tamil.json?v=${DATA_VERSION}` : `data/telugu.json?v=${DATA_VERSION}`;
   const res = await fetch(file);
   if (!res.ok) throw new Error(`Failed to load ${file}`);
   const raw = await res.json();
