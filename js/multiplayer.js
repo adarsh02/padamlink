@@ -1,7 +1,7 @@
 // Live Peer-to-Peer Multiplayer Lobby Engine (PeerJS WebRTC DataChannels)
 // Supports 2 to 10+ friends simultaneously on static Vercel with zero backend!
 
-import { getOrCreatePlayerProfile, updatePlayerName } from "./storage.js?v=15";
+import { getOrCreatePlayerProfile, updatePlayerName } from "./storage.js?v=16";
 
 const PEER_PREFIX = "padamlink-room-";
 const AVATAR_COLORS = ["#f2a33b", "#63a292", "#e2694a", "#93c5b4", "#f5b845", "#c886e5", "#72b8a1", "#ef9255"];

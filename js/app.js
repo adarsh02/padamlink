@@ -3,28 +3,28 @@ import {
   SVG_HARD_SIGN, SVG_CLAPPER, SVG_FRAMES, SVG_TICKET_ICON,
   SVG_SUN, SVG_MOON, SVG_PLAY, SVG_EYE, SVG_USER, SVG_MUSIC, SVG_PEN,
   SVG_TROPHY, SVG_SHUFFLE, SVG_FLAG
-} from "./svg.js?v=15";
+} from "./svg.js?v=16";
 import {
   loadGraph, posterUrl, backdropUrl, personPhotoUrl, personPhotoFallbackUrl, getTodayDateStr, formatShortDate,
   getDailyPuzzle, getHardRuleForDate, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat, generateSprintDeck
-} from "./graph.js?v=15";
+} from "./graph.js?v=16";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
   getPuzzleRecord, savePuzzleRecord, getLanguageStats,
   getOrCreatePlayerProfile, updatePlayerName, rerollRandomUsername
-} from "./storage.js?v=15";
+} from "./storage.js?v=16";
 import {
   submitDailyScore, fetchDailyLeaderboard, fetchTopStreaks
-} from "./leaderboard.js?v=15";
+} from "./leaderboard.js?v=16";
 import {
   MultiplayerClient, getSavedPlayerName, setSavedPlayerName
-} from "./multiplayer.js?v=15";
+} from "./multiplayer.js?v=16";
 import {
   isSoundMuted, toggleSoundMute, playCountdownTick, playGoChime,
   playLinkClick, playPuzzleSolved, playSprintVictory, playFriendScored, playErrorBuzz
-} from "./sound.js?v=15";
+} from "./sound.js?v=16";
 
 // ============================================================================
 // App State
@@ -2169,38 +2169,56 @@ function renderMovieDetail(movieId) {
         </div>
       </div>
 
-      ${filteredCast.length ? `
-        <div class="credits-grid">
-          ${filteredCast.map(({ person, billing }) => {
-            const allowed = isPersonAllowedFromMovie(m, person.id, rule);
-            const isCoached = coach && !coach.offTrack && coach.next?.type === "person" && coach.next.id === person.id;
-            const dpUrl = personPhotoUrl(person.photo, 240, false);
-            const dpFb = personPhotoFallbackUrl(person.photo, 250);
-            return `
-              <button type="button"
-                class="credit-card ${!allowed.allowed ? "blocked" : ""}"
-                data-pick-person="${person.id}"
-                ${!allowed.allowed ? `title="${esc(allowed.reason)}"` : ""}>
-                <div class="credit-thumb ${isCoached ? "coached-pulse" : ""}">
-                  <div class="person-monogram">
-                    <div class="person-monogram-circle">${esc(initials(person.name))}</div>
-                    <span class="person-monogram-films">${person.movies.length} ${person.movies.length === 1 ? "film" : "films"}</span>
-                  </div>
-                  ${dpUrl ? `
-                    <img src="${esc(dpUrl)}" data-fb="${esc(dpFb)}" alt="${esc(person.name)}" class="person-photo-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fb;}else{this.remove();}" />
-                    <div class="person-photo-badge">
-                      <span>${person.movies.length} ${person.movies.length === 1 ? "film" : "films"}</span>
+      ${filteredCast.length ? (() => {
+        const castWithDp = filteredCast.filter(x => !!x.person.photo);
+        const castNoDp = filteredCast.filter(x => !x.person.photo);
+        return `
+          ${castWithDp.length ? `
+            <div class="credits-grid">
+              ${castWithDp.map(({ person, billing }) => {
+                const allowed = isPersonAllowedFromMovie(m, person.id, rule);
+                const isCoached = coach && !coach.offTrack && coach.next?.type === "person" && coach.next.id === person.id;
+                const dpUrl = personPhotoUrl(person.photo, 240, false);
+                const dpFb = personPhotoFallbackUrl(person.photo, 250);
+                return `
+                  <button type="button"
+                    class="credit-card ${!allowed.allowed ? "blocked" : ""}"
+                    data-pick-person="${person.id}"
+                    ${!allowed.allowed ? `title="${esc(allowed.reason)}"` : ""}>
+                    <div class="credit-thumb ${isCoached ? "coached-pulse" : ""}">
+                      <img src="${esc(dpUrl)}" data-fb="${esc(dpFb)}" alt="${esc(person.name)}" class="person-photo-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fb;}else{this.remove();}" />
+                      <div class="person-photo-badge">
+                        <span>${person.movies.length} ${person.movies.length === 1 ? "film" : "films"}</span>
+                      </div>
+                      ${!allowed.allowed ? `<span class="credit-blocked-tag" style="z-index:5;">Blocked</span>` : ""}
                     </div>
-                  ` : ""}
-                  ${!allowed.allowed ? `<span class="credit-blocked-tag" style="z-index:5;">Blocked</span>` : ""}
-                </div>
-                <div class="credit-name">${esc(person.name)}</div>
-                <div class="credit-sub">${billing < 2 ? "Lead Cast" : "Cast"}</div>
-              </button>
-            `;
-          }).join("")}
-        </div>
-      ` : `<p style="color:var(--muted);padding:24px 0;">No cast members match "${esc(state.creditQuery)}".</p>`}
+                    <div class="credit-name">${esc(person.name)}</div>
+                    <div class="credit-sub">${billing < 2 ? "Lead Cast" : "Cast"}</div>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          ` : ""}
+          ${castNoDp.length ? `
+            ${castWithDp.length ? `<div class="section-bar" style="margin-top:20px;"><h2><span class="marquee-text" style="font-size:22px;">More Cast</span><span class="count-badge">${castNoDp.length}</span></h2></div>` : ""}
+            <div class="cast-text-list">
+              ${castNoDp.map(({ person, billing }) => {
+                const allowed = isPersonAllowedFromMovie(m, person.id, rule);
+                const isCoached = coach && !coach.offTrack && coach.next?.type === "person" && coach.next.id === person.id;
+                return `
+                  <button type="button"
+                    class="cast-text-row ${!allowed.allowed ? "blocked" : ""} ${isCoached ? "coached-pulse" : ""}"
+                    data-pick-person="${person.id}"
+                    ${!allowed.allowed ? `title="${esc(allowed.reason)}"` : ""}>
+                    <span class="cast-text-name">${esc(person.name)}</span>
+                    <span class="cast-text-meta">${!allowed.allowed ? "Blocked" : `${billing < 2 ? "Lead · " : ""}${person.movies.length} ${person.movies.length === 1 ? "film" : "films"}`}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          ` : ""}
+        `;
+      })() : `<p style="color:var(--muted);padding:24px 0;">No cast members match "${esc(state.creditQuery)}".</p>`}
     </div>
   `;
 
@@ -2309,9 +2327,7 @@ function renderPersonDetail(personId) {
       </div>
 
       ${!q ? `
-        ${renderTargetCastStrip()}
-
-      <section class="detail-hero scrim-dark">
+        <section class="detail-hero scrim-dark">
           ${topBackdrop ? `
             <div class="detail-backdrop">
               <img src="${esc(backdropUrl(topBackdrop))}" alt="" aria-hidden="true" onerror="this.remove();" />
@@ -2319,16 +2335,12 @@ function renderPersonDetail(personId) {
             </div>
           ` : `<div class="detail-backdrop"><div class="detail-backdrop-scrim"></div></div>`}
 
-          <div class="detail-hero-inner">
-            <div class="detail-poster-wrap">
-              <div class="person-monogram" style="background:radial-gradient(circle at 50% 30%, rgba(87,171,147,0.28), #1d1610 75%);">
-                <div class="person-monogram-circle" style="width:82px;height:82px;font-size:38px;background:#241a11;color:#f4ead2;border-color:#9c8253;">
-                  ${esc(initials(p.name))}
-                </div>
-                <span class="person-monogram-films" style="color:#d9c69d;">${esc(p.primaryRole)}</span>
+          <div class="detail-hero-inner" ${!heroDp ? `style="grid-template-columns:1fr;"` : ""}>
+            ${heroDp ? `
+              <div class="detail-poster-wrap">
+                <img src="${esc(heroDp)}" data-fb="${esc(heroDpFb)}" alt="${esc(p.name)}" class="person-photo-img" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fb;}else{this.parentElement.remove();}" />
               </div>
-              ${heroDp ? `<img src="${esc(heroDp)}" data-fb="${esc(heroDpFb)}" alt="${esc(p.name)}" class="person-photo-img" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fb;}else{this.remove();}" />` : ""}
-            </div>
+            ` : ""}
 
             <div class="detail-info" style="justify-content:center;">
               <span class="slug" style="color:rgba(245,184,69,0.8);">Cast &amp; Crew · Tamil &amp; Telugu Cinema</span>

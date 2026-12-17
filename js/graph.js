@@ -76,7 +76,7 @@ export function formatShortDate(dateStr) {
   return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
 }
 
-const DATA_VERSION = "12";
+const DATA_VERSION = "13";
 let unifiedPromise = null;
 
 async function loadUnifiedCatalog() {

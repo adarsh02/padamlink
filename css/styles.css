@@ -2969,3 +2969,48 @@ html:not([data-theme="light"]) .giveup-btn { color: #f49c86; }
   opacity: 0.75;
   text-transform: uppercase;
 }
+
+/* Clean clickable actor list for cast members without an exact IMDb-ID-verified photo */
+.cast-text-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.cast-text-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ticket-paper);
+  border: 1.5px solid var(--ticket-rim);
+  color: var(--ticket-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s;
+}
+.cast-text-row:hover {
+  border-color: var(--ticket-accent);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 0 var(--slab-shadow-soft);
+}
+.cast-text-row.blocked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cast-text-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cast-text-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ticket-muted);
+  flex-shrink: 0;
+}
