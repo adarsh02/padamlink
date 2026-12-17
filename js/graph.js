@@ -5,11 +5,18 @@ const graphCache = {};
 
 export function posterUrl(path, size = "w342") {
   if (!path) return "";
+  if (path.startsWith("http://") || path.startsWith("https://")) {
+    const w = size === "w185" ? 185 : size === "w500" ? 500 : 342;
+    return `https://wsrv.nl/?url=${encodeURIComponent(path)}&w=${w}&output=webp`;
+  }
   return `${TMDB_IMG}/${size}${path}`;
 }
 
 export function backdropUrl(path) {
   if (!path) return "";
+  if (path.startsWith("http://") || path.startsWith("https://")) {
+    return `https://wsrv.nl/?url=${encodeURIComponent(path)}&w=780&output=webp`;
+  }
   return `${TMDB_IMG}/w780${path}`;
 }
 
@@ -63,7 +70,7 @@ export function formatShortDate(dateStr) {
   return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
 }
 
-const DATA_VERSION = "5";
+const DATA_VERSION = "6";
 
 export async function loadGraph(lang) {
   if (graphCache[lang]) return graphCache[lang];
