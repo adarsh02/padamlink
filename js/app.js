@@ -9,7 +9,7 @@ import {
   getDailyPuzzle, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat, generateSprintDeck
-} from "./graph.js?v=9";
+} from "./graph.js?v=10";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
   getPuzzleRecord, savePuzzleRecord, getLanguageStats,
@@ -328,7 +328,7 @@ async function openLanguageGate() {
             </div>
             <h2 class="marquee-text" style="font-size:44px;margin:6px 0 4px;color:var(--ticket-ink);">Tamil Cinema</h2>
             <p style="margin:0;font-size:13px;color:var(--ticket-muted);line-height:1.45;">
-              2,739 connected Tamil movies — from Mani Ratnam &amp; Ilaiyaraaja classics to Lokesh Kanagaraj &amp; A. R. Rahman hits.
+              Connect Tamil classics &amp; modern blockbusters — bridge freely through any Tamil or Telugu film in our shared South cinema catalog.
             </p>
             <div class="lang-poster-strip" id="gate-posters-ta">
               <div class="lang-poster-mini"><div class="mini-fallback">Loading…</div></div>
@@ -338,8 +338,8 @@ async function openLanguageGate() {
             </div>
             <hr class="perf" style="margin:10px 0 14px;" />
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-              <span class="slug-ink" id="gate-stats-ta">2,739 Films · 100% Connected</span>
-              <span class="sticker sticker-teal" style="font-size:10px;transform:none;">Purely Tamil</span>
+              <span class="slug-ink" id="gate-stats-ta">Tamil Puzzles · Shared TA+TE Graph</span>
+              <span class="sticker sticker-teal" style="font-size:10px;transform:none;">Kollywood</span>
             </div>
             <button type="button" class="btn-marquee w-full" style="padding:12px 16px;font-size:22px;">
               Enter Tamil Cinema
@@ -353,7 +353,7 @@ async function openLanguageGate() {
             </div>
             <h2 class="marquee-text" style="font-size:44px;margin:6px 0 4px;color:var(--ticket-ink);">Telugu Cinema</h2>
             <p style="margin:0;font-size:13px;color:var(--ticket-muted);line-height:1.45;">
-              2,055 connected Telugu movies — from S. S. Rajamouli &amp; K. Viswanath classics to M. M. Keeravani, DSP &amp; Trivikram hits.
+              Connect Telugu classics &amp; modern blockbusters — bridge freely through any Telugu or Tamil film in our shared South cinema catalog.
             </p>
             <div class="lang-poster-strip" id="gate-posters-te">
               <div class="lang-poster-mini"><div class="mini-fallback">Loading…</div></div>
@@ -363,8 +363,8 @@ async function openLanguageGate() {
             </div>
             <hr class="perf" style="margin:10px 0 14px;" />
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-              <span class="slug-ink" id="gate-stats-te">2,055 Films · 100% Connected</span>
-              <span class="sticker" style="font-size:10px;transform:none;">Purely Telugu</span>
+              <span class="slug-ink" id="gate-stats-te">Telugu Puzzles · Shared TA+TE Graph</span>
+              <span class="sticker" style="font-size:10px;transform:none;">Tollywood</span>
             </div>
             <button type="button" class="btn-lobby w-full" style="padding:12px 16px;font-size:22px;">
               Enter Telugu Cinema
@@ -382,9 +382,9 @@ async function openLanguageGate() {
     loadGraph(code).then(g => {
       const strip = document.getElementById(`gate-posters-${code}`);
       const statsEl = document.getElementById(`gate-stats-${code}`);
-      if (statsEl) statsEl.textContent = `${g.movies.length.toLocaleString()} Films · ${g.people.length.toLocaleString()} Cast & Crew`;
+      if (statsEl) statsEl.textContent = `${g.movies.length.toLocaleString()} TA+TE Films · ${g.endpointPool.length} Puzzles`;
       if (!strip) return;
-      const top4 = g.movies.filter(m => m.p).slice(0, 4);
+      const top4 = g.movies.filter(m => m.p && (m.l === code || m.l === "bi")).slice(0, 4);
       strip.innerHTML = top4.map(m => `
         <div class="lang-poster-mini" title="${esc(m.t)}">
           <div class="mini-fallback">${esc(m.t)}</div>
@@ -2057,6 +2057,7 @@ function renderMovieDetail(movieId) {
                 ${m.y ? `<span class="detail-year">${m.y}</span>` : ""}
               </h1>
               <div class="meta-pills" style="margin-top:10px;">
+                ${m.l ? `<span class="meta-pill">${m.l === "bi" ? "Tamil · Telugu" : m.l === "ta" ? "Tamil" : "Telugu"}</span>` : ""}
                 ${m.r ? `<span class="meta-pill rating"><span>★</span><span class="mono">${m.r.toFixed(1)}</span></span>` : ""}
                 ${m.rt ? `<span class="meta-pill">${m.rt} min</span>` : ""}
                 ${(m.g || []).map(gn => `<span class="meta-pill">${esc(gn)}</span>`).join("")}
@@ -2202,7 +2203,7 @@ function renderPersonDetail(personId) {
           ${!allowed.allowed ? `<span class="credit-blocked-tag" style="z-index:5;">Pre-2010</span>` : ""}
         </div>
         <div class="credit-name">${esc(m.t)}</div>
-        <div class="credit-sub">${esc(entry.roles.join(" · "))}</div>
+        <div class="credit-sub">${esc(entry.roles.join(" · "))}${m.l ? ` · ${m.l === "bi" ? "TA/TE" : m.l === "ta" ? "Tamil" : "Telugu"}` : ""}</div>
       </button>
     `;
   };
@@ -2225,7 +2226,7 @@ function renderPersonDetail(personId) {
           <span class="prominent-search-icon" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           </span>
-          <input type="text" class="prominent-search-input" id="film-search" placeholder="Search ${esc(p.name)}'s ${p.movies.length} ${esc(g.name)} films…" value="${esc(state.creditQuery)}" autocomplete="off" />
+          <input type="text" class="prominent-search-input" id="film-search" placeholder="Search ${esc(p.name)}'s ${p.movies.length} Tamil &amp; Telugu films…" value="${esc(state.creditQuery)}" autocomplete="off" />
           ${q ? `<button type="button" class="prominent-search-clear" id="film-search-clear" aria-label="Clear search">✕</button>` : `<span class="prominent-search-kbd">/</span>`}
         </div>
         <div class="prominent-search-meta">
@@ -2260,14 +2261,14 @@ function renderPersonDetail(personId) {
             </div>
 
             <div class="detail-info" style="justify-content:center;">
-              <span class="slug" style="color:rgba(245,184,69,0.8);">Cast &amp; Crew · ${esc(g.name)} Cinema</span>
+              <span class="slug" style="color:rgba(245,184,69,0.8);">Cast &amp; Crew · Tamil &amp; Telugu Cinema</span>
               <h1 class="marquee-text detail-title">${esc(p.name)}</h1>
               <div class="meta-pills">
                 <span class="meta-pill rating">${p.movies.length} ${p.movies.length === 1 ? "Film" : "Films"} in Catalog</span>
                 ${roleSummary.map(([role, cnt]) => `<span class="meta-pill">${esc(role)} · ${cnt}</span>`).join("")}
               </div>
               <p class="detail-overview" style="font-size:13px;opacity:0.75;">
-                Select any ${esc(g.name)} film below — or use the search bar above to jump straight to a movie.
+                Select any Tamil or Telugu film below — or use the search bar above to jump straight to a movie.
               </p>
             </div>
           </div>
@@ -3277,7 +3278,7 @@ function openHowToPlayModal() {
     <h2 class="marquee-text" style="font-size:36px;margin:4px 0 10px;">Connect the Movies</h2>
     <div style="font-size:13px;line-height:1.6;color:var(--ticket-muted);display:flex;flex-direction:column;gap:10px;">
       <p style="margin:0;">1. Click <strong>Reveal Target &amp; Start</strong> to flip open the target <strong>${esc(g.name)} film</strong> and get a 5-second countdown to plan your route.</p>
-      <p style="margin:0;">2. From any film, click an <strong>actor, director, music composer, or writer</strong> (+1 link), then click another ${esc(g.name)} film from their credits (+1 link).</p>
+      <p style="margin:0;">2. From any film, click an <strong>actor, director, music composer, or writer</strong> (+1 link), then click any <strong>Tamil or Telugu</strong> film from their credits (+1 link).</p>
       <p style="margin:0;">3. <strong>Need a hint?</strong> Tap the red <strong>Target</strong> pill in the top banner anytime to see the target film's director, composer, and top cast.</p>
       <p style="margin:0;">4. <strong>Play with 2+ Friends:</strong> Open <strong>Multiplayer</strong>, create a lobby, share the 6-letter code or link, and watch everyone's live progress &amp; points across rounds!</p>
     </div>

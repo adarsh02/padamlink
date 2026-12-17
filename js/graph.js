@@ -70,97 +70,111 @@ export function formatShortDate(dateStr) {
   return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
 }
 
-const DATA_VERSION = "7";
+const DATA_VERSION = "8";
+let unifiedPromise = null;
+
+async function loadUnifiedCatalog() {
+  if (unifiedPromise) return unifiedPromise;
+  unifiedPromise = (async () => {
+    const file = `data/south.json?v=${DATA_VERSION}`;
+    const res = await fetch(file);
+    if (!res.ok) throw new Error(`Failed to load ${file}`);
+    const raw = await res.json();
+
+    const photoMap = raw.personPhotos || {};
+    const people = raw.people.map((name, id) => ({
+      id,
+      name,
+      photo: photoMap[String(id)] || "",
+      movies: [],
+      roleCounts: { Actor: 0, Director: 0, Composer: 0, Writer: 0 }
+    }));
+
+    const movies = raw.movies;
+
+    for (let mi = 0; mi < movies.length; mi++) {
+      const m = movies[mi];
+      const perPerson = new Map();
+
+      const addRole = (pid, role, billing = 99) => {
+        if (!perPerson.has(pid)) perPerson.set(pid, { roles: [], billing });
+        const rec = perPerson.get(pid);
+        if (!rec.roles.includes(role)) rec.roles.push(role);
+        if (billing < rec.billing) rec.billing = billing;
+      };
+
+      (m.d || []).forEach(pid => addRole(pid, "Director", 50));
+      (m.m || []).forEach(pid => addRole(pid, "Composer", 55));
+      (m.w || []).forEach(pid => addRole(pid, "Writer", 60));
+      (m.c || []).forEach((pid, idx) => addRole(pid, "Actor", idx));
+
+      m._people = [];
+      for (const [pid, info] of perPerson.entries()) {
+        m._people.push({ pid, roles: info.roles, billing: info.billing });
+        const person = people[pid];
+        if (!person) continue;
+        person.movies.push({ movieId: mi, roles: info.roles, billing: info.billing });
+        for (const r of info.roles) {
+          if (person.roleCounts[r] !== undefined) person.roleCounts[r]++;
+        }
+      }
+      // Visibility score for shortest-path tie-breaking (popular, recognizable films win ties)
+      m._vis = Math.log10((m.v || 0) + 10) * 1.25 + (m.p ? 0.65 : 0) + (m.y >= 1990 ? 0.3 : 0);
+    }
+
+    for (const p of people) {
+      p.movies.sort((a, b) => (movies[b.movieId].v || 0) - (movies[a.movieId].v || 0));
+      const entries = Object.entries(p.roleCounts).sort((a, b) => b[1] - a[1]);
+      p.primaryRole = entries[0] && entries[0][1] > 0 ? entries[0][0] : "Actor";
+      const top3 = p.movies.slice(0, 3);
+      const avgTopLog = top3.length
+        ? top3.reduce((acc, e) => acc + Math.log10((movies[e.movieId].v || 0) + 10), 0) / top3.length
+        : 1;
+      p._vis = avgTopLog * 0.9 + Math.log10(p.movies.length + 1) * 0.65 + (p.photo ? 0.55 : 0);
+    }
+
+    return { raw, movies, people };
+  })();
+  return unifiedPromise;
+}
 
 export async function loadGraph(lang) {
-  if (graphCache[lang]) return graphCache[lang];
-  const file = lang === "ta" ? `data/tamil.json?v=${DATA_VERSION}` : `data/telugu.json?v=${DATA_VERSION}`;
-  const res = await fetch(file);
-  if (!res.ok) throw new Error(`Failed to load ${file}`);
-  const raw = await res.json();
+  const code = lang === "te" ? "te" : "ta";
+  if (graphCache[code]) return graphCache[code];
 
-  const photoMap = raw.personPhotos || {};
-  const people = raw.people.map((name, id) => ({
-    id,
-    name,
-    photo: photoMap[String(id)] || "",
-    movies: [],
-    roleCounts: { Actor: 0, Director: 0, Composer: 0, Writer: 0 }
-  }));
+  const { raw, movies, people } = await loadUnifiedCatalog();
+  const isModeMovie = (m) => m.l === code || m.l === "bi";
 
-  const movies = raw.movies;
+  const rawPool = code === "ta" ? raw.endpointPoolTa : raw.endpointPoolTe;
+  const endpointPool = Array.isArray(rawPool) && rawPool.length >= 40
+    ? rawPool
+    : movies.filter(m => isModeMovie(m) && m.p && m.v >= 1000 && m.y > 1955 && m.c.length >= 4).map(m => m.id);
 
-  for (let mi = 0; mi < movies.length; mi++) {
-    const m = movies[mi];
-    const perPerson = new Map();
-
-    const addRole = (pid, role, billing = 99) => {
-      if (!perPerson.has(pid)) perPerson.set(pid, { roles: [], billing });
-      const rec = perPerson.get(pid);
-      if (!rec.roles.includes(role)) rec.roles.push(role);
-      if (billing < rec.billing) rec.billing = billing;
-    };
-
-    (m.d || []).forEach(pid => addRole(pid, "Director", 50));
-    (m.m || []).forEach(pid => addRole(pid, "Composer", 55));
-    (m.w || []).forEach(pid => addRole(pid, "Writer", 60));
-    (m.c || []).forEach((pid, idx) => addRole(pid, "Actor", idx));
-
-    m._people = [];
-    for (const [pid, info] of perPerson.entries()) {
-      m._people.push({ pid, roles: info.roles, billing: info.billing });
-      const person = people[pid];
-      if (!person) continue;
-      person.movies.push({ movieId: mi, roles: info.roles, billing: info.billing });
-      for (const r of info.roles) {
-        if (person.roleCounts[r] !== undefined) person.roleCounts[r]++;
-      }
-    }
-    // Visibility score for shortest-path tie-breaking (popular, recognizable films win ties)
-    m._vis = Math.log10((m.v || 0) + 10) * 1.25 + (m.p ? 0.65 : 0) + (m.y >= 1990 ? 0.3 : 0);
-  }
-
-  for (const p of people) {
-    p.movies.sort((a, b) => (movies[b.movieId].v || 0) - (movies[a.movieId].v || 0));
-    const entries = Object.entries(p.roleCounts).sort((a, b) => b[1] - a[1]);
-    p.primaryRole = entries[0] && entries[0][1] > 0 ? entries[0][0] : "Actor";
-    // Visibility score based on top-3 biggest films, career breadth, and verified portrait
-    const top3 = p.movies.slice(0, 3);
-    const avgTopLog = top3.length
-      ? top3.reduce((acc, e) => acc + Math.log10((movies[e.movieId].v || 0) + 10), 0) / top3.length
-      : 1;
-    p._vis = avgTopLog * 0.9 + Math.log10(p.movies.length + 1) * 0.65 + (p.photo ? 0.55 : 0);
-  }
-
-  // Recognizable endpoint pool (rating-free! >= 1,000 IMDb votes + real poster)
-  const endpointPool = Array.isArray(raw.endpointPool) && raw.endpointPool.length >= 40
-    ? raw.endpointPool
-    : movies.filter(m => m.p && m.v >= 1000 && m.y > 1955 && m.c.length >= 4).map(m => m.id);
-
-  // Extended wildcard pool (>= 600 IMDb votes + real poster, rating-free)
   const deepPool = movies
-    .filter(m => m.p && m.v >= 600 && m.y > 1960 && m.c.length >= 3)
+    .filter(m => isModeMovie(m) && m.p && m.v >= 600 && m.y > 1960 && m.c.length >= 3)
     .map(m => m.id);
 
-  // Mainstream Sprint Pool (>= 2,000 votes Tamil / >= 1,800 votes Telugu, rating-free!)
-  const sprintMinVotes = raw.lang === "ta" ? 2000 : 1800;
+  const sprintMinVotes = code === "ta" ? 2000 : 1800;
   const sprintPool = movies
-    .filter(m => m.p && m.v >= sprintMinVotes && m.y >= 1980 && m.c.length >= 4)
+    .filter(m => isModeMovie(m) && m.p && m.v >= sprintMinVotes && m.y >= 1980 && m.c.length >= 4)
     .map(m => m.id);
+
+  const rawCurated = code === "ta" ? raw.curatedTa : raw.curatedTe;
 
   const graph = {
-    lang: raw.lang,
-    name: raw.name,
-    industry: raw.industry,
+    lang: code,
+    name: code === "ta" ? "Tamil" : "Telugu",
+    industry: code === "ta" ? "Kollywood" : "Tollywood",
     movies,
     people,
+    counts: raw.counts || null,
     endpointPool,
     deepPool: deepPool.length >= 40 ? deepPool : endpointPool,
     sprintPool: sprintPool.length >= 40 ? sprintPool : endpointPool.slice(0, 120),
-    curated: Array.isArray(raw.curated) ? raw.curated : []
+    curated: Array.isArray(rawCurated) ? rawCurated : []
   };
 
-  graphCache[lang] = graph;
+  graphCache[code] = graph;
   return graph;
 }
 
