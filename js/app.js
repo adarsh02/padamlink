@@ -3,28 +3,28 @@ import {
   SVG_HARD_SIGN, SVG_CLAPPER, SVG_FRAMES, SVG_TICKET_ICON,
   SVG_SUN, SVG_MOON, SVG_PLAY, SVG_EYE, SVG_USER, SVG_MUSIC, SVG_PEN,
   SVG_TROPHY, SVG_SHUFFLE, SVG_FLAG
-} from "./svg.js?v=13";
+} from "./svg.js?v=14";
 import {
   loadGraph, posterUrl, backdropUrl, personPhotoUrl, personPhotoFallbackUrl, getTodayDateStr, formatShortDate,
-  getDailyPuzzle, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
+  getDailyPuzzle, getHardRuleForDate, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat, generateSprintDeck
-} from "./graph.js?v=13";
+} from "./graph.js?v=14";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
   getPuzzleRecord, savePuzzleRecord, getLanguageStats,
   getOrCreatePlayerProfile, updatePlayerName, rerollRandomUsername
-} from "./storage.js?v=13";
+} from "./storage.js?v=14";
 import {
   submitDailyScore, fetchDailyLeaderboard, fetchTopStreaks
-} from "./leaderboard.js?v=13";
+} from "./leaderboard.js?v=14";
 import {
   MultiplayerClient, getSavedPlayerName, setSavedPlayerName
-} from "./multiplayer.js?v=13";
+} from "./multiplayer.js?v=14";
 import {
   isSoundMuted, toggleSoundMute, playCountdownTick, playGoChime,
   playLinkClick, playPuzzleSolved, playSprintVictory, playFriendScored, playErrorBuzz
-} from "./sound.js?v=13";
+} from "./sound.js?v=14";
 
 // ============================================================================
 // App State
@@ -452,13 +452,11 @@ function goHome() {
   const g = state.graph;
   const todayStr = getTodayDateStr();
   const daily = getDailyPuzzle(g, todayStr, false);
-  const hard = getDailyPuzzle(g, todayStr, true);
+  const hardRule = getHardRuleForDate(todayStr);
   const startMovie = g.movies[daily.startId];
   const targetMovie = g.movies[daily.targetId];
-  const hardStart = g.movies[hard.startId];
-  const hardTarget = g.movies[hard.targetId];
   const dailyRec = getPuzzleRecord(g.lang, daily.key, startMovie.t, targetMovie.t);
-  const hardRec = getPuzzleRecord(g.lang, hard.key, hardStart.t, hardTarget.t);
+  const hardRec = getPuzzleRecord(g.lang, `daily:${todayStr}:hard`);
   const schedule = getWeekSchedule(g);
   const demo = getTutorialPuzzle(g);
   const profile = getOrCreatePlayerProfile();
@@ -581,8 +579,8 @@ function goHome() {
                 <span class="sticker sticker-red" style="font-size:9px;padding:1px 5px;transform:none;margin-left:auto;">Beta</span>
               </div>
               <div class="mode-detail">
-                <span>${esc(hard.rule.short)}</span>
-                <span class="mono" style="margin-left:auto;font-size:10px;opacity:0.85;">${hardRec && hardRec.won ? `✓ ${hardRec.links}` : `Par ${hard.optimalLinks}`}</span>
+                <span>${esc(hardRule.short)}</span>
+                <span class="mono" style="margin-left:auto;font-size:10px;opacity:0.85;">${hardRec && hardRec.won ? `✓ ${hardRec.links}` : "Daily Twist"}</span>
               </div>
               <button type="button" class="mode-btn" id="home-hard-btn">
                 ${SVG_PLAY}
@@ -766,8 +764,8 @@ function openArchive() {
   renderHeader();
 
   const g = state.graph;
-  const entries = getArchivePuzzles(g, 30);
   const isHardTab = state.archiveTab === "hard";
+  const entries = getArchivePuzzles(g, 30, isHardTab);
 
   const app = document.getElementById("app");
   app.innerHTML = `
