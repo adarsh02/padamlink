@@ -9,7 +9,7 @@ import {
   getDailyPuzzle, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat, generateSprintDeck
-} from "./graph.js?v=11";
+} from "./graph.js?v=12";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
   getPuzzleRecord, savePuzzleRecord, getLanguageStats,
