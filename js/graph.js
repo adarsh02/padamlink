@@ -252,7 +252,7 @@ export const HARD_RULES = [
   }
 ];
 
-export export function getHardRuleForDate(dateStr) {
+export function getHardRuleForDate(dateStr) {
   const h = hashString("hardrule:" + dateStr);
   return HARD_RULES[h % HARD_RULES.length];
 }

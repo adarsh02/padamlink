@@ -3,28 +3,28 @@ import {
   SVG_HARD_SIGN, SVG_CLAPPER, SVG_FRAMES, SVG_TICKET_ICON,
   SVG_SUN, SVG_MOON, SVG_PLAY, SVG_EYE, SVG_USER, SVG_MUSIC, SVG_PEN,
   SVG_TROPHY, SVG_SHUFFLE, SVG_FLAG
-} from "./svg.js?v=14";
+} from "./svg.js?v=15";
 import {
   loadGraph, posterUrl, backdropUrl, personPhotoUrl, personPhotoFallbackUrl, getTodayDateStr, formatShortDate,
   getDailyPuzzle, getHardRuleForDate, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat, generateSprintDeck
-} from "./graph.js?v=14";
+} from "./graph.js?v=15";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
   getPuzzleRecord, savePuzzleRecord, getLanguageStats,
   getOrCreatePlayerProfile, updatePlayerName, rerollRandomUsername
-} from "./storage.js?v=14";
+} from "./storage.js?v=15";
 import {
   submitDailyScore, fetchDailyLeaderboard, fetchTopStreaks
-} from "./leaderboard.js?v=14";
+} from "./leaderboard.js?v=15";
 import {
   MultiplayerClient, getSavedPlayerName, setSavedPlayerName
-} from "./multiplayer.js?v=14";
+} from "./multiplayer.js?v=15";
 import {
   isSoundMuted, toggleSoundMute, playCountdownTick, playGoChime,
   playLinkClick, playPuzzleSolved, playSprintVictory, playFriendScored, playErrorBuzz
-} from "./sound.js?v=14";
+} from "./sound.js?v=15";
 
 // ============================================================================
 // App State
