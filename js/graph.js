@@ -116,28 +116,36 @@ export async function loadGraph(lang) {
         if (person.roleCounts[r] !== undefined) person.roleCounts[r]++;
       }
     }
+    // Visibility score for shortest-path tie-breaking (popular, recognizable films win ties)
+    m._vis = Math.log10((m.v || 0) + 10) * 1.25 + (m.p ? 0.65 : 0) + (m.y >= 1990 ? 0.3 : 0);
   }
 
   for (const p of people) {
     p.movies.sort((a, b) => (movies[b.movieId].v || 0) - (movies[a.movieId].v || 0));
     const entries = Object.entries(p.roleCounts).sort((a, b) => b[1] - a[1]);
     p.primaryRole = entries[0] && entries[0][1] > 0 ? entries[0][0] : "Actor";
+    // Visibility score based on top-3 biggest films, career breadth, and verified portrait
+    const top3 = p.movies.slice(0, 3);
+    const avgTopLog = top3.length
+      ? top3.reduce((acc, e) => acc + Math.log10((movies[e.movieId].v || 0) + 10), 0) / top3.length
+      : 1;
+    p._vis = avgTopLog * 0.9 + Math.log10(p.movies.length + 1) * 0.65 + (p.photo ? 0.55 : 0);
   }
 
-  // Recognizable endpoint pool (rating-free! >= 1,000 IMDb votes + TMDB check)
+  // Recognizable endpoint pool (rating-free! >= 1,000 IMDb votes + real poster)
   const endpointPool = Array.isArray(raw.endpointPool) && raw.endpointPool.length >= 40
     ? raw.endpointPool
-    : movies.filter(m => m.p && m.v >= 1000 && (m.tc || 0) >= 8 && m.c.length >= 4).map(m => m.id);
+    : movies.filter(m => m.p && m.v >= 1000 && m.y > 1955 && m.c.length >= 4).map(m => m.id);
 
-  // Extended wildcard pool (>= 600 IMDb votes + TMDB check, rating-free)
+  // Extended wildcard pool (>= 600 IMDb votes + real poster, rating-free)
   const deepPool = movies
-    .filter(m => m.p && m.v >= 600 && (m.tc || 0) >= 8 && m.y > 1960 && m.c.length >= 3)
+    .filter(m => m.p && m.v >= 600 && m.y > 1960 && m.c.length >= 3)
     .map(m => m.id);
 
-  // Mainstream Sprint Pool (>= 2,000 votes Tamil / >= 1,800 votes Telugu, TMDB >= 10, rating-free!)
+  // Mainstream Sprint Pool (>= 2,000 votes Tamil / >= 1,800 votes Telugu, rating-free!)
   const sprintMinVotes = raw.lang === "ta" ? 2000 : 1800;
   const sprintPool = movies
-    .filter(m => m.p && m.v >= sprintMinVotes && (m.tc || 0) >= 10 && m.y >= 1980 && m.c.length >= 4)
+    .filter(m => m.p && m.v >= sprintMinVotes && m.y >= 1980 && m.c.length >= 4)
     .map(m => m.id);
 
   const graph = {
@@ -231,60 +239,113 @@ export function isMovieAllowed(movie, targetId, rule) {
   return { allowed: true };
 }
 
-// Exact BFS Shortest Path between two movies
+function edgeVisibility(roles, billing) {
+  let bonus = 0;
+  if (roles.includes("Director")) bonus = Math.max(bonus, 1.35);
+  if (roles.includes("Composer")) bonus = Math.max(bonus, 1.15);
+  if (roles.includes("Actor")) {
+    if (billing <= 1) bonus = Math.max(bonus, 1.45);
+    else if (billing <= 3) bonus = Math.max(bonus, 1.05);
+    else if (billing <= 5) bonus = Math.max(bonus, 0.55);
+    else bonus = Math.max(bonus, 0.15);
+  }
+  if (roles.includes("Writer") && bonus === 0) bonus = 0.55;
+  return bonus;
+}
+
+// Exact BFS Shortest Path between two movies — with Highest-Visibility Tie-Breaking!
+// Strictly evaluates all tied shortest paths at exact minimum link length via layer-by-layer DAG DP
+// and selects the path with the most recognizable movies, stars, directors, and composers.
 export function findShortestPath(graph, startMovieId, targetMovieId, rule = null) {
   if (startMovieId === targetMovieId) {
     const m = graph.movies[startMovieId];
     return { links: 0, path: [{ type: "movie", id: m.id, label: m.t }] };
   }
 
-  const visited = new Set([`m:${startMovieId}`]);
+  const startKey = `m:${startMovieId}`;
+  const targetKey = `m:${targetMovieId}`;
+  const dist = new Map([[startKey, 0]]);
+  const bestScore = new Map([[startKey, 0]]);
   const parent = new Map();
-  const queue = [{ type: "movie", id: startMovieId, depth: 0 }];
-  let head = 0;
 
-  while (head < queue.length) {
-    const cur = queue[head++];
-    if (cur.depth >= 12) continue;
+  let currentLayer = [{ type: "movie", id: startMovieId, key: startKey }];
 
-    if (cur.type === "movie") {
-      const m = graph.movies[cur.id];
-      for (const entry of m._people) {
-        if (rule && !isPersonAllowedFromMovie(m, entry.pid, rule).allowed) continue;
-        const key = `p:${entry.pid}`;
-        if (!visited.has(key)) {
-          visited.add(key);
-          parent.set(key, { prevKey: `m:${cur.id}`, node: { type: "person", id: entry.pid, label: graph.people[entry.pid].name } });
-          queue.push({ type: "person", id: entry.pid, depth: cur.depth + 1 });
-        }
-      }
-    } else {
-      const p = graph.people[cur.id];
-      for (const entry of p.movies) {
-        const m = graph.movies[entry.movieId];
-        if (rule && !isMovieAllowed(m, targetMovieId, rule).allowed) continue;
-        const key = `m:${m.id}`;
-        if (!visited.has(key)) {
-          visited.add(key);
-          parent.set(key, { prevKey: `p:${cur.id}`, node: { type: "movie", id: m.id, label: m.t } });
-          if (m.id === targetMovieId) {
-            const rev = [];
-            let k = key;
-            while (k !== `m:${startMovieId}`) {
-              const info = parent.get(k);
-              rev.push(info.node);
-              k = info.prevKey;
-            }
-            const sm = graph.movies[startMovieId];
-            rev.push({ type: "movie", id: sm.id, label: sm.t });
-            rev.reverse();
-            return { links: rev.length - 1, path: rev };
+  for (let depth = 0; depth < 12 && currentLayer.length > 0; depth++) {
+    const nextLayer = [];
+    const nextDepth = depth + 1;
+
+    for (let i = 0; i < currentLayer.length; i++) {
+      const cur = currentLayer[i];
+      const curScore = bestScore.get(cur.key) || 0;
+
+      if (cur.type === "movie") {
+        const m = graph.movies[cur.id];
+        for (const entry of m._people) {
+          if (rule && !isPersonAllowedFromMovie(m, entry.pid, rule).allowed) continue;
+          const key = `p:${entry.pid}`;
+          const prevDist = dist.get(key);
+          if (prevDist !== undefined && prevDist < nextDepth) continue;
+
+          const person = graph.people[entry.pid];
+          const candScore = curScore + (person._vis || 1) + edgeVisibility(entry.roles, entry.billing);
+
+          if (prevDist === undefined) {
+            dist.set(key, nextDepth);
+            bestScore.set(key, candScore);
+            parent.set(key, { prevKey: cur.key, node: { type: "person", id: entry.pid, label: person.name } });
+            nextLayer.push({ type: "person", id: entry.pid, key });
+          } else if (candScore > (bestScore.get(key) ?? -Infinity)) {
+            bestScore.set(key, candScore);
+            parent.set(key, { prevKey: cur.key, node: { type: "person", id: entry.pid, label: person.name } });
           }
-          queue.push({ type: "movie", id: m.id, depth: cur.depth + 1 });
+        }
+      } else {
+        const p = graph.people[cur.id];
+        for (const entry of p.movies) {
+          const m = graph.movies[entry.movieId];
+          if (rule && !isMovieAllowed(m, targetMovieId, rule).allowed) continue;
+          const key = `m:${m.id}`;
+          const prevDist = dist.get(key);
+          if (prevDist !== undefined && prevDist < nextDepth) continue;
+
+          // Target movie's own visibility is identical across all paths; score edge prominence cleanly
+          const movVis = m.id === targetMovieId ? 0 : (m._vis || 1);
+          const candScore = curScore + movVis + edgeVisibility(entry.roles, entry.billing);
+
+          if (prevDist === undefined) {
+            dist.set(key, nextDepth);
+            bestScore.set(key, candScore);
+            parent.set(key, { prevKey: cur.key, node: { type: "movie", id: m.id, label: m.t } });
+            if (m.id !== targetMovieId) {
+              nextLayer.push({ type: "movie", id: m.id, key });
+            }
+          } else if (candScore > (bestScore.get(key) ?? -Infinity)) {
+            bestScore.set(key, candScore);
+            parent.set(key, { prevKey: cur.key, node: { type: "movie", id: m.id, label: m.t } });
+          }
         }
       }
     }
+
+    // As soon as we finish the first layer that reaches targetMovieId, we have the exact global
+    // highest-visibility path among ALL shortest paths of length nextDepth!
+    if (dist.has(targetKey)) {
+      const rev = [];
+      let k = targetKey;
+      while (k !== startKey) {
+        const info = parent.get(k);
+        rev.push(info.node);
+        k = info.prevKey;
+      }
+      const sm = graph.movies[startMovieId];
+      rev.push({ type: "movie", id: sm.id, label: sm.t });
+      rev.reverse();
+      return { links: rev.length - 1, path: rev };
+    }
+
+    currentLayer = nextLayer;
   }
+
   return null;
 }
 
