@@ -5,7 +5,7 @@ import {
   getLanguageStats,
   saveLocalLeaderboardEntry,
   getLocalLeaderboardEntries
-} from "./storage.js";
+} from "./storage.js?v=13";
 
 function boardKey(lang, date, mode) {
   return `${lang}:${date}:${mode}`;

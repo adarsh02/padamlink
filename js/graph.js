@@ -70,7 +70,7 @@ export function formatShortDate(dateStr) {
   return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
 }
 
-const DATA_VERSION = "10";
+const DATA_VERSION = "11";
 let unifiedPromise = null;
 
 async function loadUnifiedCatalog() {
@@ -394,73 +394,17 @@ function sameFranchise(ma, mb) {
   return fa.length >= 4 && fa === fb;
 }
 
-// Craft clever, evocative, spoiler-free FilmLink-style titles tailored to the actual movie pair!
+// Clean, crisp puzzle labels (no cheesy auto-generated names)
 function craftPuzzleTitle(graph, startMovie, targetMovie, links, seedKey) {
-  const h = hashString("title:" + seedKey);
-  const y1 = startMovie.y || 2000;
-  const y2 = targetMovie.y || 2000;
-  const gap = Math.abs(y1 - y2);
-  const g1 = (startMovie.g && startMovie.g[0]) || "Drama";
-  const g2 = (targetMovie.g && targetMovie.g[0]) || "Drama";
-  const dec1 = `${Math.floor((y1 % 100) / 10) * 10}s`;
-  const dec2 = `${Math.floor((y2 % 100) / 10) * 10}s`;
-  const hub = graph.lang === "ta" ? "Kodambakkam" : "Jubilee Hills";
-  const city = graph.lang === "ta" ? "Madras" : "Filmnagar";
-
-  const candidates = [];
-
-  if (gap >= 25) {
-    candidates.push(
-      `Across ${gap} Years of ${graph.name} Cinema`,
-      `From the '${dec1} Reel to the '${dec2}`,
-      `Time-Jump Through ${city}`,
-      `Two Generations, One Thread`
-    );
-  } else if (gap >= 12) {
-    candidates.push(
-      `${gap} Years Between Two Reels`,
-      `From '${dec1} ${g1} to '${dec2} ${g2}`,
-      `Old School Meets New Wave`,
-      `The ${hub} Time Machine`
-    );
+  const s = String(seedKey || "");
+  if (s.startsWith("sp:") || s.startsWith("spfb:")) return "Sprint Race";
+  if (s.startsWith("wild:") || s.startsWith("tricky:") || s.startsWith("deep:")) return "Random Puzzle";
+  const dateMatch = s.match(/(\d{4}-\d{2}-\d{2})/);
+  if (dateMatch) {
+    const label = formatShortDate(dateMatch[1]);
+    return s.includes(":hard") ? `Hard Mode · ${label}` : `${graph.name} Daily · ${label}`;
   }
-
-  if (g1 !== g2) {
-    candidates.push(
-      `${g1} Meets ${g2}`,
-      `From ${g1} to ${g2} in ${links / 2} Hops`,
-      `Genre Whiplash · ${city}`,
-      `Detour: ${g1} to ${g2}`
-    );
-  }
-
-  if (startMovie.r >= 8.2 && targetMovie.r >= 8.2) {
-    candidates.push(
-      `Two Masterpieces, One Bridge`,
-      `Hall of Fame Double Feature`,
-      `Gold-Standard ${graph.name} Classics`
-    );
-  }
-
-  if (links >= 6) {
-    candidates.push(
-      `The Three-Hop Detour`,
-      `Long Way Through ${hub}`,
-      `Six Degrees of ${graph.industry}`,
-      `No Shortcuts in ${city}`
-    );
-  }
-
-  if (!candidates.length) {
-    candidates.push(
-      `${hub} Crossroads`,
-      `Matinee Double Feature`,
-      `Velvet Curtain Mystery`,
-      `The ${graph.industry} Bridge`
-    );
-  }
-
-  return candidates[h % candidates.length];
+  return `${graph.name} Cinema Puzzle`;
 }
 
 // Smart on-the-fly finder for non-obvious 2-hop (tight bridge) & 3-hop (6-link) puzzles

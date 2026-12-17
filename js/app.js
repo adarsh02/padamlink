@@ -3,28 +3,28 @@ import {
   SVG_HARD_SIGN, SVG_CLAPPER, SVG_FRAMES, SVG_TICKET_ICON,
   SVG_SUN, SVG_MOON, SVG_PLAY, SVG_EYE, SVG_USER, SVG_MUSIC, SVG_PEN,
   SVG_TROPHY, SVG_SHUFFLE, SVG_FLAG
-} from "./svg.js";
+} from "./svg.js?v=13";
 import {
   loadGraph, posterUrl, backdropUrl, personPhotoUrl, personPhotoFallbackUrl, getTodayDateStr, formatShortDate,
   getDailyPuzzle, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat, generateSprintDeck
-} from "./graph.js?v=12";
+} from "./graph.js?v=13";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
   getPuzzleRecord, savePuzzleRecord, getLanguageStats,
   getOrCreatePlayerProfile, updatePlayerName, rerollRandomUsername
-} from "./storage.js?v=11";
+} from "./storage.js?v=13";
 import {
   submitDailyScore, fetchDailyLeaderboard, fetchTopStreaks
-} from "./leaderboard.js";
+} from "./leaderboard.js?v=13";
 import {
   MultiplayerClient, getSavedPlayerName, setSavedPlayerName
-} from "./multiplayer.js";
+} from "./multiplayer.js?v=13";
 import {
   isSoundMuted, toggleSoundMute, playCountdownTick, playGoChime,
   playLinkClick, playPuzzleSolved, playSprintVictory, playFriendScored, playErrorBuzz
-} from "./sound.js";
+} from "./sound.js?v=13";
 
 // ============================================================================
 // App State
@@ -499,7 +499,7 @@ function goHome() {
               <span class="slug-ink">Today's puzzle</span>
               <span class="mono" style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ticket-muted);">${esc(formatShortDate(todayStr))}</span>
             </div>
-            <h3 class="marquee-text home-ticket-title">${esc(daily.title)}</h3>
+            <h3 class="marquee-text home-ticket-title">${esc(startMovie.t)} <span style="color:var(--ticket-accent);">→</span> ${dailyRec ? esc(targetMovie.t) : "?"}</h3>
             <hr class="perf" />
 
             <div class="ticket-posters-row">
@@ -615,8 +615,13 @@ function goHome() {
                   <span>${d.dayNum}</span>
                 </time>
                 <div style="flex:1;min-width:0;">
-                  <div class="schedule-title">${esc(d.puzzle.title)} ${rec && rec.won ? `<span class="mono" style="font-size:11px;color:var(--reel);margin-left:6px;">✓ ${rec.links} links</span>` : ""}</div>
-                  ${isPeeked ? `<div class="schedule-peek">${esc(sm.t)} (${sm.y || "—"}) → ${esc(tm.t)} (${tm.y || "—"})</div>` : ""}
+                  <div class="schedule-title">
+                    ${d.isFuture
+                      ? `<span style="opacity:0.55;">Unlocks ${esc(d.weekday)}</span>`
+                      : `${esc(sm.t)} <span style="color:var(--ticket-accent);">→</span> ${(isPeeked || (rec && rec.won)) ? esc(tm.t) : "?"}`}
+                    ${rec && rec.won ? `<span class="mono" style="font-size:11px;color:var(--reel);margin-left:6px;">✓ ${rec.links} links</span>` : ""}
+                  </div>
+                  ${!d.isFuture && (isPeeked || (rec && rec.won)) ? `<div class="schedule-peek">${sm.y || "—"} → ${tm.y || "—"} · Optimal ${d.puzzle.optimalLinks} links</div>` : ""}
                 </div>
                 <div class="schedule-actions">
                   ${d.isToday ? `
@@ -794,11 +799,11 @@ function openArchive() {
                 </time>
                 <div style="flex:1;min-width:0;">
                   <div class="schedule-title">
-                    ${esc(p.title)}
+                    ${esc(sm.t)} <span style="color:var(--ticket-accent);">→</span> ${(isPeeked || (rec && rec.won)) ? esc(tm.t) : "?"}
                     ${isHardTab ? `<span class="sticker sticker-red" style="font-size:9px;padding:1px 6px;transform:none;margin-left:6px;">${esc(p.rule.short)}</span>` : ""}
                   </div>
                   ${rec && rec.won ? `<div class="mono" style="font-size:11px;color:var(--reel);margin-top:2px;">✓ Solved · ${rec.links} links · ${formatTime(rec.timeMs)} (Optimal ${p.optimalLinks})</div>` : ""}
-                  ${isPeeked ? `<div class="schedule-peek">${esc(sm.t)} (${sm.y || "—"}) → ${esc(tm.t)} (${tm.y || "—"})</div>` : ""}
+                  ${isPeeked && !(rec && rec.won) ? `<div class="schedule-peek">${sm.y || "—"} → ${tm.y || "—"} · Optimal ${p.optimalLinks} links</div>` : ""}
                 </div>
                 <div class="schedule-actions">
                   <button type="button" class="schedule-play-pill" data-arch-play="${item.date}" data-arch-hard="${isHardTab ? "1" : "0"}">
@@ -916,7 +921,7 @@ function openPuzzleEntry(puzzle, autoStartCountdown = false, countdownSeconds = 
 
         <div class="entry-poster-col">
           <div class="slug" style="margin-bottom:8px;">Target</div>
-          <div class="poster-frame target-tilt" id="entry-target-frame">
+          <div class="poster-frame target-tilt" id="entry-target-frame" role="button" tabindex="0" style="cursor:pointer;" title="Click to reveal target movie and start countdown">
             <div class="poster-box" id="entry-target-box">
               <div class="poster-mystery"><span class="marquee-text">?</span></div>
             </div>
@@ -949,6 +954,7 @@ function openPuzzleEntry(puzzle, autoStartCountdown = false, countdownSeconds = 
   `;
 
   document.getElementById("entry-start-btn")?.addEventListener("click", () => triggerFiveSecondReveal(puzzle));
+  document.getElementById("entry-target-frame")?.addEventListener("click", () => triggerFiveSecondReveal(puzzle));
   document.getElementById("entry-back-btn")?.addEventListener("click", () => {
     cancelCountdown();
     if (state.mpRoom) openLobbyView();
@@ -1013,8 +1019,19 @@ function triggerFiveSecondReveal(puzzle, seconds = 5) {
         <div class="countdown-rail">
           <div class="countdown-rail-fill" id="cd-rail" style="transform:scaleX(1);"></div>
         </div>
+        ${!puzzle.isMultiplayer ? `
+          <div style="margin-top:10px;">
+            <button type="button" class="target-cast-toggle" id="cd-start-now">Start Now →</button>
+          </div>
+        ` : ""}
       </div>
     `;
+    controlsArea.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    document.getElementById("cd-start-now")?.addEventListener("click", () => {
+      cancelCountdown();
+      playGoChime();
+      startGameplay(puzzle);
+    });
   }
 
   state.countdownHandle = setInterval(() => {
