@@ -70,7 +70,7 @@ export function formatShortDate(dateStr) {
   return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
 }
 
-const DATA_VERSION = "8";
+const DATA_VERSION = "9";
 let unifiedPromise = null;
 
 async function loadUnifiedCatalog() {
@@ -148,16 +148,16 @@ export async function loadGraph(lang) {
   const rawPool = code === "ta" ? raw.endpointPoolTa : raw.endpointPoolTe;
   const endpointPool = Array.isArray(rawPool) && rawPool.length >= 40
     ? rawPool
-    : movies.filter(m => isModeMovie(m) && m.p && m.v >= 1000 && m.y > 1955 && m.c.length >= 4).map(m => m.id);
+    : movies.filter(m => isModeMovie(m) && m.p && m.v >= 2500 && m.y > 1955 && m.c.length >= 4).map(m => m.id);
 
-  const deepPool = movies
-    .filter(m => isModeMovie(m) && m.p && m.v >= 600 && m.y > 1960 && m.c.length >= 3)
-    .map(m => m.id);
+  // Keep deepPool & sprintPool strictly inside the verified anti-niche endpointPool!
+  const deepPool = endpointPool;
 
-  const sprintMinVotes = code === "ta" ? 2000 : 1800;
-  const sprintPool = movies
-    .filter(m => isModeMovie(m) && m.p && m.v >= sprintMinVotes && m.y >= 1980 && m.c.length >= 4)
-    .map(m => m.id);
+  const sprintMinVotes = code === "ta" ? 4500 : 4000;
+  const sprintPool = endpointPool.filter(id => {
+    const m = movies[id];
+    return m && m.v >= sprintMinVotes && m.y >= 1990;
+  });
 
   const rawCurated = code === "ta" ? raw.curatedTa : raw.curatedTe;
 

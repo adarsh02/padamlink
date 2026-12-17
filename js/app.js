@@ -9,12 +9,12 @@ import {
   getDailyPuzzle, getWeekSchedule, getArchivePuzzles, getRandomPuzzle,
   getTutorialPuzzle, findShortestPath, isPersonAllowedFromMovie, isMovieAllowed,
   getDistanceToTarget, distanceToHeat, generateSprintDeck
-} from "./graph.js?v=10";
+} from "./graph.js?v=11";
 import {
   getSavedLang, setSavedLang, getTheme, toggleTheme,
   getPuzzleRecord, savePuzzleRecord, getLanguageStats,
   getOrCreatePlayerProfile, updatePlayerName, rerollRandomUsername
-} from "./storage.js";
+} from "./storage.js?v=11";
 import {
   submitDailyScore, fetchDailyLeaderboard, fetchTopStreaks
 } from "./leaderboard.js";
@@ -453,10 +453,12 @@ function goHome() {
   const todayStr = getTodayDateStr();
   const daily = getDailyPuzzle(g, todayStr, false);
   const hard = getDailyPuzzle(g, todayStr, true);
-  const dailyRec = getPuzzleRecord(g.lang, daily.key);
-  const hardRec = getPuzzleRecord(g.lang, hard.key);
   const startMovie = g.movies[daily.startId];
   const targetMovie = g.movies[daily.targetId];
+  const hardStart = g.movies[hard.startId];
+  const hardTarget = g.movies[hard.targetId];
+  const dailyRec = getPuzzleRecord(g.lang, daily.key, startMovie.t, targetMovie.t);
+  const hardRec = getPuzzleRecord(g.lang, hard.key, hardStart.t, hardTarget.t);
   const schedule = getWeekSchedule(g);
   const demo = getTutorialPuzzle(g);
   const profile = getOrCreatePlayerProfile();
@@ -602,9 +604,9 @@ function goHome() {
         </div>
         <ol class="schedule-list">
           ${schedule.days.map(d => {
-            const rec = getPuzzleRecord(g.lang, d.puzzle.key);
             const sm = g.movies[d.puzzle.startId];
             const tm = g.movies[d.puzzle.targetId];
+            const rec = getPuzzleRecord(g.lang, d.puzzle.key, sm.t, tm.t);
             const isPeeked = state.peekedDates.has(d.date);
             return `
               <li class="schedule-row ${d.isToday ? "is-today" : ""}">
@@ -780,9 +782,9 @@ function openArchive() {
         <ol class="schedule-list" style="border-bottom:none;">
           ${entries.map(item => {
             const p = isHardTab ? item.hardPuzzle : item.puzzle;
-            const rec = getPuzzleRecord(g.lang, p.key);
             const sm = g.movies[p.startId];
             const tm = g.movies[p.targetId];
+            const rec = getPuzzleRecord(g.lang, p.key, sm.t, tm.t);
             const peekKey = `${item.date}:${isHardTab ? "h" : "d"}`;
             const isPeeked = state.peekedDates.has(peekKey);
             return `
@@ -855,7 +857,7 @@ function openPuzzleEntry(puzzle, autoStartCountdown = false, countdownSeconds = 
   const g = state.graph;
   const sm = g.movies[puzzle.startId];
   const tm = g.movies[puzzle.targetId];
-  const rec = getPuzzleRecord(g.lang, puzzle.key);
+  const rec = getPuzzleRecord(g.lang, puzzle.key, sm.t, tm.t);
   const isToday = puzzle.date === getTodayDateStr();
   const isMp = !!puzzle.isMultiplayer;
   const isSprint = !!puzzle.isSprint;
@@ -990,6 +992,9 @@ function triggerFiveSecondReveal(puzzle, seconds = 5) {
   playCountdownTick(seconds);
 
   if (controlsArea) {
+    const tDirs = (tm.d || []).map(pid => g.people[pid]?.name).filter(Boolean);
+    const tComps = (tm.m || []).map(pid => g.people[pid]?.name).filter(Boolean);
+    const tCast = (tm.c || []).map(pid => g.people[pid]?.name).filter(Boolean);
     controlsArea.innerHTML = `
       <div class="countdown-stage">
         <div class="slug-ink">${puzzle.isSprint ? `Sprint Puzzle ${(state.sprint?.solvedCount || 0) + 1}/${state.sprint?.goal || 5} · Get Ready` : "Target Revealed · Camera Rolling"}</div>
@@ -999,6 +1004,11 @@ function triggerFiveSecondReveal(puzzle, seconds = 5) {
         </div>
         <div style="font-size:13px;font-weight:600;color:var(--ticket-muted);" id="cd-caption">
           Plan your route to <strong>${esc(tm.t)}</strong>…
+        </div>
+        <div class="target-cast-chips" style="justify-content:center;margin-top:8px;max-width:560px;">
+          ${tDirs.map(n => `<span class="target-cast-chip role-dir"><small>Dir</small> ${esc(n)}</span>`).join("")}
+          ${tComps.map(n => `<span class="target-cast-chip role-music"><small>Music</small> ${esc(n)}</span>`).join("")}
+          ${tCast.map(n => `<span class="target-cast-chip">${esc(n)}</span>`).join("")}
         </div>
         <div class="countdown-rail">
           <div class="countdown-rail-fill" id="cd-rail" style="transform:scaleX(1);"></div>
@@ -1988,6 +1998,44 @@ function renderGameplayView() {
 // ============================================================================
 // Movie & Person Detail Screens
 // ============================================================================
+function renderTargetCastStrip() {
+  const s = state.session;
+  if (!s || s.ended) return "";
+  const g = state.graph;
+  const tm = g.movies[s.puzzle.targetId];
+  if (!tm) return "";
+  const expanded = state.showTargetCast !== false;
+  const tDirs = (tm.d || []).map(pid => g.people[pid]?.name).filter(Boolean);
+  const tComps = (tm.m || []).map(pid => g.people[pid]?.name).filter(Boolean);
+  const tCast = (tm.c || []).map(pid => g.people[pid]?.name).filter(Boolean);
+  return `
+    <div class="target-cast-strip" id="target-cast-strip">
+      <div class="target-cast-strip-head">
+        <div class="target-cast-strip-title">
+          <span class="slug-ink" style="color:var(--ticket-accent);">🎯 Target Cast &amp; Crew</span>
+          <strong>${esc(tm.t)}</strong>
+          <span class="mono" style="font-size:11px;color:var(--ticket-muted);">(${tm.y || "—"}) · ${tCast.length} Cast</span>
+        </div>
+        <button type="button" class="target-cast-toggle" id="btn-toggle-target-cast">${expanded ? "Hide" : "Show Cast"}</button>
+      </div>
+      ${expanded ? `
+        <div class="target-cast-chips">
+          ${tDirs.map(n => `<span class="target-cast-chip role-dir"><small>Dir</small> ${esc(n)}</span>`).join("")}
+          ${tComps.map(n => `<span class="target-cast-chip role-music"><small>Music</small> ${esc(n)}</span>`).join("")}
+          ${tCast.map(n => `<span class="target-cast-chip">${esc(n)}</span>`).join("")}
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
+function bindTargetCastToggle(rerenderFn) {
+  document.getElementById("btn-toggle-target-cast")?.addEventListener("click", () => {
+    state.showTargetCast = state.showTargetCast === false;
+    rerenderFn();
+  });
+}
+
 function renderMovieDetail(movieId) {
   const g = state.graph;
   const m = g.movies[movieId];
@@ -2036,6 +2084,8 @@ function renderMovieDetail(movieId) {
           ${coach.offTrack ? `<button type="button" class="btn-outline" style="padding:7px 14px;font-size:15px;" id="coach-undo">Step Back</button>` : ""}
         </div>
       ` : ""}
+
+      ${renderTargetCastStrip()}
 
       <section class="detail-hero scrim-dark">
         ${m.b ? `
@@ -2142,6 +2192,7 @@ function renderMovieDetail(movieId) {
   app.querySelectorAll("[data-pick-person]").forEach(btn => {
     btn.addEventListener("click", () => advanceToPerson(Number(btn.dataset.pickPerson)));
   });
+  bindTargetCastToggle(() => renderMovieDetail(movieId));
   document.getElementById("coach-undo")?.addEventListener("click", () => stepBackInChain());
   document.getElementById("credit-search-clear")?.addEventListener("click", () => {
     state.creditQuery = "";
@@ -2220,6 +2271,8 @@ function renderPersonDetail(personId) {
         </div>
       ` : ""}
 
+      ${renderTargetCastStrip()}
+
       <!-- PROMINENT STICKY SEARCH & FILTER BAR RIGHT AT THE TOP OF FILMOGRAPHY -->
       <div class="prominent-search-bar">
         <div class="prominent-search-input-wrap">
@@ -2241,7 +2294,9 @@ function renderPersonDetail(personId) {
       </div>
 
       ${!q ? `
-        <section class="detail-hero scrim-dark">
+        ${renderTargetCastStrip()}
+
+      <section class="detail-hero scrim-dark">
           ${topBackdrop ? `
             <div class="detail-backdrop">
               <img src="${esc(backdropUrl(topBackdrop))}" alt="" aria-hidden="true" onerror="this.remove();" />
@@ -2294,6 +2349,7 @@ function renderPersonDetail(personId) {
   app.querySelectorAll("[data-pick-movie]").forEach(btn => {
     btn.addEventListener("click", () => advanceToMovie(Number(btn.dataset.pickMovie)));
   });
+  bindTargetCastToggle(() => renderPersonDetail(personId));
   document.getElementById("coach-undo")?.addEventListener("click", () => stepBackInChain());
   document.getElementById("film-search-clear")?.addEventListener("click", () => {
     state.creditQuery = "";
@@ -2629,7 +2685,8 @@ function openTargetHintModal() {
   const tm = g.movies[s.puzzle.targetId];
   const dirs = (tm.d || []).map(pid => g.people[pid]?.name).filter(Boolean);
   const comps = (tm.m || []).map(pid => g.people[pid]?.name).filter(Boolean);
-  const cast = (tm.c || []).slice(0, 6).map(pid => g.people[pid]?.name).filter(Boolean);
+  const writers = (tm.w || []).map(pid => g.people[pid]?.name).filter(Boolean);
+  const cast = (tm.c || []).map(pid => g.people[pid]?.name).filter(Boolean);
 
   showModal(`
     <span class="slug-ink">Target Film Hint</span>
@@ -2649,7 +2706,8 @@ function openTargetHintModal() {
     <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
       ${dirs.length ? `<div><span class="slug-ink" style="display:block;margin-bottom:3px;">Director</span><strong>${esc(dirs.join(", "))}</strong></div>` : ""}
       ${comps.length ? `<div><span class="slug-ink" style="display:block;margin-bottom:3px;">Music Composer</span><strong>${esc(comps.join(", "))}</strong></div>` : ""}
-      ${cast.length ? `<div><span class="slug-ink" style="display:block;margin-bottom:3px;">Top Cast</span><span>${esc(cast.join(" · "))}</span></div>` : ""}
+      ${writers.length ? `<div><span class="slug-ink" style="display:block;margin-bottom:3px;">Writers</span><span>${esc(writers.join(", "))}</span></div>` : ""}
+      ${cast.length ? `<div><span class="slug-ink" style="display:block;margin-bottom:3px;">Full Cast (${cast.length})</span><span>${esc(cast.join(" · "))}</span></div>` : ""}
     </div>
     <div class="mt-4">
       <button type="button" class="btn-marquee w-full" style="padding:11px;font-size:18px;" id="hint-got-it">Got It</button>

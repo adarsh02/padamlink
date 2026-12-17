@@ -98,16 +98,22 @@ function writeAllResults(data) {
   try { localStorage.setItem(KEY_RESULTS, JSON.stringify(data)); } catch {}
 }
 
-export function getPuzzleRecord(lang, puzzleKey) {
+export function getPuzzleRecord(lang, puzzleKey, expectedStart = null, expectedTarget = null) {
   const all = readAllResults();
-  return all[lang]?.puzzles?.[puzzleKey] || null;
+  const rec = all[lang]?.puzzles?.[puzzleKey] || null;
+  if (!rec) return null;
+  if (expectedStart && expectedTarget && (rec.startTitle !== expectedStart || rec.targetTitle !== expectedTarget)) {
+    return null;
+  }
+  return rec;
 }
 
 export function savePuzzleRecord(lang, puzzleKey, record) {
   const all = readAllResults();
   if (!all[lang]) all[lang] = { puzzles: {}, history: [] };
   const existing = all[lang].puzzles[puzzleKey];
-  if (!existing || (!existing.won && record.won) || (existing.won && record.won && (record.links < existing.links || (record.links === existing.links && record.timeMs < existing.timeMs)))) {
+  const samePair = existing && existing.startTitle === record.startTitle && existing.targetTitle === record.targetTitle;
+  if (!samePair || (!existing.won && record.won) || (existing.won && record.won && (record.links < existing.links || (record.links === existing.links && record.timeMs < existing.timeMs)))) {
     all[lang].puzzles[puzzleKey] = record;
   }
   all[lang].history.unshift({
